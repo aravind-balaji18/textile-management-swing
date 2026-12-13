@@ -2,12 +2,9 @@
 
 JavaFX desktop client for the textile management application.
 
-The UI depends on `com.aarudh:textile-management-commons:0.0.1-SNAPSHOT`. Install the commons project locally first:
+The desktop client depends on `com.aarudh:textile-management-commons:0.1.0`, published to GitHub Packages. Configure Maven credentials in `~/.m2/settings.xml` using server id `github` and a GitHub personal access token (classic) with `read:packages`. Keep the token out of source control, and ensure this repository has read access to the package.
 
 ```bash
-cd ../textile-management-commons
-mvn install
-cd ../textile-management-swing
 mvn javafx:run
 ```
 
