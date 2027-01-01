@@ -364,6 +364,20 @@ public class PurchaseOrderApiClient {
         return List.of(workflowGet("", Config[].class));
     }
 
+    public List<String> workflowDepartments() throws Exception {
+        return List.of(workflowGet("/departments", String[].class));
+    }
+
+    public List<String> saveWorkflowDepartments(List<String> departments) throws Exception {
+        var response = sendJson("PUT", WORKFLOW + "/departments", objectMapper.writeValueAsString(departments),
+                200, "Unable to save departments");
+        return List.of(objectMapper.readValue(response.body(), String[].class));
+    }
+
+    public List<ActiveOrder> activeWorkflowOrders(OrderType type) throws Exception {
+        return List.of(workflowGet("/active-orders?type=" + type.name(), ActiveOrder[].class));
+    }
+
     public List<TemplateName> templateNames() throws Exception {
         return List.of(workflowGet("/templates", TemplateName[].class));
     }

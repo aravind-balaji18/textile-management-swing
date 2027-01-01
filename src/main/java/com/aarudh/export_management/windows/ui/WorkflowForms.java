@@ -16,6 +16,7 @@ import java.time.LocalTime;
 import java.util.*;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import javafx.util.StringConverter;
 
 final class WorkflowForms {
     private WorkflowForms() {}
@@ -54,6 +55,19 @@ final class WorkflowForms {
         var check = row(grid, name, new CheckBox());
         check.setSelected(value);
         return check;
+    }
+
+    private static ComboBox<String> department(GridPane grid, String label, String selected,
+                                                Collection<String> available) {
+        var options = new ArrayList<>(available);
+        if (selected != null && !selected.isBlank() && !options.contains(selected)) options.add(selected);
+        var box = choice(grid, label, options, selected == null || selected.isBlank() ? null : selected);
+        box.setPromptText("Select department (optional)");
+        return box;
+    }
+
+    private static String departmentValue(ComboBox<String> field) {
+        return Objects.toString(field.getValue(), "");
     }
 
     static <T> ComboBox<T> choice(GridPane grid, String label, Collection<T> values, T initial) {
@@ -96,12 +110,12 @@ final class WorkflowForms {
         return dialog.showAndWait();
     }
 
-    static Optional<Step> process(Window owner, Step old, List<Step> steps) {
+    static Optional<Step> process(Window owner, Step old, List<Step> steps, List<String> departments) {
         var grid = form();
         var name = text(grid, "Process name", old.name());
         name.setEditable(old.name().isEmpty());
         var description = text(grid, "Description", old.description());
-        var team = text(grid, "Responsible department", old.department());
+        var team = department(grid, "Responsible department", old.department(), departments);
         var stage = choice(grid, "Production log link", Arrays.asList(ProductionStage.values()), old.stage());
         stage.setPromptText("Manual process");
         var unlink = new Button("Clear production link");
@@ -122,19 +136,20 @@ final class WorkflowForms {
             if (key.isBlank() || (old.name().isBlank() && steps.stream().anyMatch(s -> s.name().equalsIgnoreCase(key)))) {
                 throw new IllegalArgumentException("Enter a unique process name.");
             }
-            return new Step(key, description.getText(), team.getText(), stage.getValue(),
+            return new Step(key, description.getText(), departmentValue(team), stage.getValue(),
                     List.copyOf(dependencies.getSelectionModel().getSelectedItems()), any.isSelected(),
                     number(hours), mandatory.isSelected(), auto.isSelected(), active.isSelected());
         });
     }
 
-    static Optional<Rule> document(Window owner, Rule old, List<Step> steps, List<Rule> rules, int page) {
+    static Optional<Rule> document(Window owner, Rule old, List<Step> steps, List<Rule> rules, int page,
+                                   List<String> departments) {
         var documents = form();
         var name = text(documents, "Document name", old.name());
-        var team = text(documents, "Responsible department", old.department());
+        var team = department(documents, "Responsible department", old.department(), departments);
         var required = check(documents, "Required", old.required());
         var approval = check(documents, "Approval required", old.approval());
-        var approver = text(documents, "Approving department", old.approver());
+        var approver = department(documents, "Approving department", old.approver(), departments);
         var formats = new EnumMap<Format, CheckBox>(Format.class);
         var boxes = row(documents, "Allowed uploads", new HBox(10));
         for (Format format : Format.values()) {
@@ -147,7 +162,24 @@ final class WorkflowForms {
 
         var link = form();
         Deadline d = old.deadline();
-        var trigger = choice(link, "Trigger", List.of(Trigger.values()), d.trigger());
+        row(link, "", new Label("The trigger is the event that starts this document's deadline clock."));
+        var trigger = choice(link, "Start deadline when", List.of(Trigger.values()), d.trigger());
+        trigger.setConverter(new StringConverter<>() {
+            @Override public String toString(Trigger value) {
+                if (value == null) return "";
+                return switch (value) {
+                    case PO_CREATED -> "PO is created";
+                    case DELIVERY_DATE -> "Delivery date";
+                    case PROCESS_STARTED -> "A process starts";
+                    case PROCESS_COMPLETED -> "A process completes";
+                    case DOCUMENT_UPLOADED -> "Another document is uploaded";
+                    case DOCUMENT_APPROVED -> "Another document is approved";
+                };
+            }
+            @Override public Trigger fromString(String value) {
+                return Arrays.stream(Trigger.values()).filter(item -> toString(item).equals(value)).findFirst().orElse(null);
+            }
+        });
         ComboBox<String> source = choice(link, "Source process or document", List.of(), "");
         var processes = new ArrayList<String>();
         processes.add("");
@@ -176,11 +208,26 @@ final class WorkflowForms {
         var closure = check(link, "Block PO closure", old.blocksClosure());
 
         var deadlines = form();
-        var offset = text(deadlines, "Offset (blank = no timer)", d.offset());
+        var offset = new TextField(Objects.toString(d.offset(), ""));
+        var offsetName = new Label(offsetCaption(d.trigger()));
+        offsetName.setMinWidth(Label.USE_PREF_SIZE);
+        GridPane.setHgrow(offset, Priority.ALWAYS);
+        deadlines.addRow(deadlines.getRowCount(), offsetName, offset);
+        trigger.valueProperty().addListener((property, previous, selected) ->
+                offsetName.setText(offsetCaption(selected)));
+        row(deadlines, "", new Label("Example: 4 hours after PO creation, or 3 days before delivery. "
+                + "Blank turns off the primary due date and its alerts; a configured safety deadline can still alert."));
         var unit = choice(deadlines, "Units", List.of(Unit.values()), d.unit());
-        var cutoff = text(deadlines, "Calendar cutoff (HH:mm)", d.cutoff());
+        unit.setConverter(new StringConverter<>() {
+            @Override public String toString(Unit value) { return value == null ? "" : label(value); }
+            @Override public Unit fromString(String value) {
+                return Arrays.stream(Unit.values()).filter(item -> label(item).equals(value)).findFirst().orElse(null);
+            }
+        });
+        var cutoff = text(deadlines, "Cutoff for day-based deadlines (HH:mm)", d.cutoff());
         var safety = text(deadlines, "Safety: days before delivery", d.safetyDays());
-        row(deadlines, "", new Label("Before delivery; after all other triggers.\nThe earlier of both deadlines applies."));
+        row(deadlines, "", new Label("Optional backup deadline based on delivery, even if the trigger is still waiting. "
+                + "The earlier deadline applies. Day-based offsets use the cutoff time; minutes/hours do not."));
 
         var alerts = form();
         Escalation e = old.escalation();
@@ -191,7 +238,7 @@ final class WorkflowForms {
         var after = text(alerts, "Minutes overdue (optional)", e.escalateAfterMinutes());
         var sound = check(alerts, "Sound", e.sound());
         var flash = check(alerts, "Flash when overdue", e.flash());
-        var tabs = new TabPane(new Tab("Documents", documents), new Tab("Workflow", link),
+        var tabs = new TabPane(new Tab("Documents", documents), new Tab("When deadline starts", link),
                 new Tab("Deadlines", deadlines), new Tab("Escalations", alerts));
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
         tabs.getSelectionModel().select(page);
@@ -207,13 +254,18 @@ final class WorkflowForms {
                 case DOCUMENT_UPLOADED, DOCUMENT_APPROVED -> byName.getOrDefault(selected, "");
                 default -> selected;
             };
-            return new Rule(old.key(), title, team.getText(), approver.getText(), required.isSelected(),
+            return new Rule(old.key(), title, departmentValue(team), departmentValue(approver), required.isSelected(),
                     approval.isSelected(), allowed, Objects.toString(gate.getValue(), ""), closure.isSelected(),
                     new Deadline(trigger.getValue(), key, optional(offset), unit.getValue(),
                             LocalTime.parse(cutoff.getText()), optional(safety)),
                     new Escalation(priority.getValue(), number(yellow), number(red), recipient.getText(),
                             optional(after), sound.isSelected(), flash.isSelected()));
         });
+    }
+
+    private static String offsetCaption(Trigger trigger) {
+        return trigger == Trigger.DELIVERY_DATE
+                ? "Offset before delivery (blank = off)" : "Offset after trigger (blank = off)";
     }
 
     static Supplier<Notifications> notifications(GridPane grid, Notifications n) {

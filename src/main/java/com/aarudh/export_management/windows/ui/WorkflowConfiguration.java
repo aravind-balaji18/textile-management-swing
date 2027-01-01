@@ -1,6 +1,5 @@
 package com.aarudh.export_management.windows.ui;
 
-import com.aarudh.export_management.dto.PurchaseOrderResponse;
 import com.aarudh.export_management.dto.Workflow.*;
 import com.aarudh.export_management.model.enums.OrderType;
 import com.aarudh.export_management.windows.client.PurchaseOrderApiClient;
@@ -12,6 +11,7 @@ import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
 import javafx.stage.Window;
+import javafx.util.StringConverter;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -31,6 +31,7 @@ final class WorkflowConfiguration {
     private final Label version = new Label();
     private final List<Step> steps = new ArrayList<>();
     private final List<Rule> rules = new ArrayList<>();
+    private final List<String> departments = new ArrayList<>();
     private List<Config> configs;
     private Supplier<Notifications> notifications;
     private Config current;
@@ -38,6 +39,8 @@ final class WorkflowConfiguration {
     void show(Window owner) {
         try {
             configs = api.configurations();
+            departments.clear();
+            departments.addAll(api.workflowDepartments());
         } catch (Exception ex) {
             error(ex.getMessage());
             return;
@@ -48,21 +51,26 @@ final class WorkflowConfiguration {
         type.getItems().setAll(OrderType.values());
         type.setValue(OrderType.DOMESTIC);
         template.setPrefWidth(220);
-        var load = new Button("Load");
-        var copy = new Button("Copy template");
-        var save = new Button("Save changes");
-        var preview = new Button("Preview workflow");
+        var load = new Button("Load saved template");
+        var copy = new Button("Copy current draft...");
+        var manageDepartments = new Button("Manage departments...");
+        var save = new Button("Save revision...");
+        var preview = new Button("Preview sample deadlines...");
         var cancel = new Button("Cancel");
         type.setOnAction(event -> listTemplates());
         load.setOnAction(event -> {
             if (confirm("Replace the current draft with the selected configuration?")) load(selected());
         });
         copy.setOnAction(event -> copy());
+        manageDepartments.setOnAction(event -> manageDepartments());
         save.setOnAction(event -> save());
         preview.setOnAction(event -> preview());
         cancel.setOnAction(event -> window.close());
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
-        var root = new VBox(14, new HBox(10, type, template, load, copy), version, tabs,
+        var intro = new Label("Load opens the saved revision for editing. Copy makes a separate draft from the current edits. "
+                + "Changes take effect only after saving a revision.");
+        intro.setWrapText(true);
+        var root = new VBox(14, new HBox(10, type, template, load, copy, manageDepartments), intro, version, tabs,
                 new HBox(12, preview, cancel, save));
         root.setPadding(new Insets(18));
         VBox.setVgrow(tabs, javafx.scene.layout.Priority.ALWAYS);
@@ -85,16 +93,64 @@ final class WorkflowConfiguration {
     private void load(Config config) {
         current = config;
         version.setText("Editing: " + config.type() + " / " + config.name() + "   |   revision " + config.revision()
-                + "   |   Select Load to switch drafts");
+                + "   |   edits are unsaved until you save a revision");
         steps.clear();
         rules.clear();
         steps.addAll(config.steps());
         rules.addAll(config.rules());
         var grid = form();
         notifications = notifications(grid, config.notifications());
-        tabs.getTabs().setAll(new Tab("Processes"), new Tab("Documents"), new Tab("Workflow"),
-                new Tab("Deadlines"), new Tab("Escalations"), new Tab("Notifications", new ScrollPane(grid)));
+        tabs.getTabs().setAll(new Tab("Processes"), new Tab("Documents"), new Tab("Deadline triggers"),
+                new Tab("Time to submit"), new Tab("Alerts"), new Tab("Notifications", new ScrollPane(grid)));
         refresh();
+    }
+
+    private void manageDepartments() {
+        var list = new ListView<String>();
+        list.getItems().setAll(departments);
+        list.setPrefHeight(230);
+        list.setPlaceholder(new Label("No departments configured."));
+        var add = new Button("Add...");
+        var remove = new Button("Remove selected");
+        remove.disableProperty().bind(list.getSelectionModel().selectedItemProperty().isNull());
+        add.setOnAction(event -> {
+            var input = new TextInputDialog();
+            input.initOwner(window);
+            input.setTitle("Add department");
+            input.setHeaderText("Add a shared department");
+            input.setContentText("Department name:");
+            input.showAndWait().map(String::strip).filter(name -> !name.isEmpty()).ifPresent(name -> {
+                if (list.getItems().stream().anyMatch(existing -> existing.equalsIgnoreCase(name))) {
+                    error("That department is already in the list.");
+                } else {
+                    list.getItems().add(name);
+                    list.getItems().sort(String.CASE_INSENSITIVE_ORDER);
+                }
+            });
+        });
+        remove.setOnAction(event -> list.getItems().remove(list.getSelectionModel().getSelectedItem()));
+
+        var dialog = new Dialog<ButtonType>();
+        dialog.initOwner(window);
+        dialog.setTitle("Manage departments");
+        var help = new Label("This shared list is used for process owners, document owners and approving departments. "
+                + "Removing a name does not rewrite existing saved workflows.");
+        help.setWrapText(true);
+        dialog.getDialogPane().setContent(new VBox(10, help, list, new HBox(10, add, remove)));
+        dialog.getDialogPane().setPrefWidth(470);
+        var save = new ButtonType("Save departments", ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(save, ButtonType.CANCEL);
+        dialog.getDialogPane().lookupButton(save).addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
+            try {
+                var saved = api.saveWorkflowDepartments(List.copyOf(list.getItems()));
+                departments.clear();
+                departments.addAll(saved);
+            } catch (Exception ex) {
+                event.consume();
+                error(ex.getMessage());
+            }
+        });
+        dialog.showAndWait();
     }
 
     private void refresh() {
@@ -159,7 +215,7 @@ final class WorkflowConfiguration {
     private void modify(int page, int index) {
         if (page == 0) {
             Step old = index < 0 ? new Step("", "", "", null, List.of(), false, 0, false, false, true) : steps.get(index);
-            process(window, old, steps).ifPresent(value -> {
+            process(window, old, steps, departments).ifPresent(value -> {
                 if (index < 0) steps.add(value); else steps.set(index, value);
                 refresh();
             });
@@ -168,7 +224,7 @@ final class WorkflowConfiguration {
                     Set.of(Format.PDF), "", false, new Deadline(Trigger.PO_CREATED, "", null, Unit.HOURS,
                     LocalTime.of(17, 0), null), new Escalation(Importance.MEDIUM, 1440, 0, "", null, true, true))
                     : rules.get(index);
-            document(window, old, steps, rules, page - 1).ifPresent(value -> {
+            document(window, old, steps, rules, page - 1, departments).ifPresent(value -> {
                 if (index < 0) rules.add(value); else rules.set(index, value);
                 refresh();
             });
@@ -199,13 +255,17 @@ final class WorkflowConfiguration {
 
     private void preview() {
         var grid = form();
-        var created = text(grid, "Created (factory time)", LocalDateTime.now().withSecond(0).withNano(0));
-        var delivery = row(grid, "Delivery", new DatePicker(LocalDate.now().plusDays(30)));
-        var request = edit(window, "Preview dates", grid,
+        var help = new Label("Preview calculates document due dates using a sample PO's creation and delivery dates. "
+                + "Delivery is only used by delivery-based deadlines or the optional delivery safety deadline.");
+        help.setWrapText(true);
+        row(grid, "", help);
+        var created = text(grid, "Sample PO created at (factory time)", LocalDateTime.now().withSecond(0).withNano(0));
+        var delivery = row(grid, "Sample PO delivery date", new DatePicker(LocalDate.now().plusDays(30)));
+        var request = edit(window, "Preview sample document deadlines", grid,
                 () -> new Preview(draft(), LocalDateTime.parse(created.getText()), delivery.getValue()));
         if (request.isEmpty()) return;
         try {
-            new WorkflowChecklist().show(window, null, "Preview at creation", api.preview(request.get()));
+            new WorkflowChecklist().show(window, null, "Sample PO at creation", api.preview(request.get()));
         } catch (Exception ex) {
             error(ex.getMessage());
         }
@@ -215,16 +275,43 @@ final class WorkflowConfiguration {
         try {
             Config config = draft();
             var grid = form();
-            var scope = choice(grid, "Apply to", List.of(Scope.values()), Scope.NEW_ONLY);
-            var active = api.getAllPurchaseOrders().stream().filter(po -> po.orderType() == config.type()
-                    && !po.workflow().closed()).toList();
-            ListView<String> list = row(grid, "Active POs (multi-select)", new ListView<>());
+            var scope = choice(grid, "Apply this revision to", List.of(Scope.values()), Scope.NEW_ONLY);
+            scope.setConverter(new StringConverter<>() {
+                @Override public String toString(Scope value) {
+                    if (value == null) return "";
+                    return switch (value) {
+                        case NEW_ONLY -> "New POs only (recommended)";
+                        case SELECTED -> "Selected active POs";
+                        case ALL_ACTIVE -> "All active POs of this type";
+                    };
+                }
+                @Override public Scope fromString(String value) {
+                    return Arrays.stream(Scope.values()).filter(item -> toString(item).equals(value)).findFirst().orElse(null);
+                }
+            });
+            var active = api.activeWorkflowOrders(config.type());
+            ListView<ActiveOrder> list = row(grid, "Choose active POs", new ListView<>());
             list.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
-            list.getItems().setAll(active.stream().map(po -> po.poNumber() + " / " + po.workflow().template()).toList());
+            list.setPrefHeight(170);
+            list.setPlaceholder(new Label("No active " + config.type() + " POs were found."));
+            list.setCellFactory(view -> new ListCell<>() {
+                @Override protected void updateItem(ActiveOrder item, boolean empty) {
+                    super.updateItem(item, empty);
+                    setText(empty || item == null ? null : item.poNumber() + "  |  Current template: " + item.template());
+                }
+            });
+            list.getItems().setAll(active);
             list.disableProperty().bind(scope.valueProperty().isNotEqualTo(Scope.SELECTED));
-            var request = edit(window, "Save revision - " + config.type(), grid, () -> new Save(config, scope.getValue(),
-                    list.getSelectionModel().getSelectedIndices().stream().map(active::get)
-                            .map(PurchaseOrderResponse::id).collect(Collectors.toSet())));
+            row(grid, "", new Label(active.size() + " active " + config.type()
+                    + " PO(s) found. The list is selectable only when you choose Selected active POs."));
+            var request = edit(window, "Save revision - " + config.type(), grid, () -> {
+                var selected = list.getSelectionModel().getSelectedItems().stream()
+                        .map(ActiveOrder::id).collect(Collectors.toSet());
+                if (scope.getValue() == Scope.SELECTED && selected.isEmpty()) {
+                    throw new IllegalArgumentException("Select at least one active PO.");
+                }
+                return new Save(config, scope.getValue(), selected);
+            });
             if (request.isEmpty()) return;
             if (request.get().scope() != Scope.NEW_ONLY && !confirm("Replace workflows and recalculate deadlines on "
                     + (request.get().scope() == Scope.ALL_ACTIVE ? "ALL active " + config.type() : "selected") + " orders?")) return;
