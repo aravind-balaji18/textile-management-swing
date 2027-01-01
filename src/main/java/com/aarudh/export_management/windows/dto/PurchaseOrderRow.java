@@ -15,6 +15,8 @@ import com.aarudh.export_management.model.enums.OrderType;
 public class PurchaseOrderRow {
 
     private final UUID poId;
+    private final UUID customerId;
+    private final String customerName;
 
     private final StringProperty poNumber = new SimpleStringProperty();
 
@@ -27,10 +29,13 @@ public class PurchaseOrderRow {
     private final OrderType orderType;
     private final BigDecimal allocatedPurchaseAmount;
 
-    public PurchaseOrderRow(UUID poId, String poNumber, LocalDate deliveryDate, String status,
+    public PurchaseOrderRow(UUID poId, UUID customerId, String customerName,
+                            String poNumber, LocalDate deliveryDate, String status,
                             List<DocumentResponse> documents, OrderType orderType,
                             BigDecimal allocatedPurchaseAmount) {
         this.poId = poId;
+        this.customerId = customerId;
+        this.customerName = customerName;
         this.poNumber.set(poNumber);
         this.deliveryDate.set(deliveryDate);
         this.status.set(status);
@@ -41,6 +46,14 @@ public class PurchaseOrderRow {
 
     public UUID getPoId() {
         return poId;
+    }
+
+    public UUID getCustomerId() {
+        return customerId;
+    }
+
+    public String getCustomerName() {
+        return customerName;
     }
 
     public String getPoNumber() {

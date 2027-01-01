@@ -1,6 +1,9 @@
 package com.aarudh.export_management.windows.client;
 
 import com.aarudh.export_management.dto.PurchaseOrderResponse;
+import com.aarudh.export_management.dto.CreateCustomerRequest;
+import com.aarudh.export_management.dto.CustomerResponse;
+import com.aarudh.export_management.dto.UpdateCustomerRequest;
 import com.aarudh.export_management.dto.CreateProductionLogRequest;
 import com.aarudh.export_management.dto.MaterialRequest;
 import com.aarudh.export_management.dto.MaterialResponse;
@@ -24,6 +27,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -184,14 +188,17 @@ public class PurchaseOrderApiClient {
 
     public void updatePurchaseOrder(UUID poId, String poNumber, String deliveryDate,
                                     String status, OrderType orderType,
-                                    BigDecimal allocatedAmount) throws Exception {
-        String json = objectMapper.writeValueAsString(Map.of(
-                "poNumber", poNumber,
-                "deliveryDate", deliveryDate,
-                "status", status,
-                "orderType", orderType.name(),
-                "allocatedPurchaseAmount", allocatedAmount
-        ));
+                                    BigDecimal allocatedAmount, UUID customerId) throws Exception {
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("poNumber", poNumber);
+        fields.put("deliveryDate", deliveryDate);
+        fields.put("status", status);
+        fields.put("orderType", orderType.name());
+        fields.put("allocatedPurchaseAmount", allocatedAmount);
+        if (customerId != null) {
+            fields.put("customerId", customerId);
+        }
+        String json = objectMapper.writeValueAsString(fields);
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(BASE_URL + "/windows/po/" + poId))
                 .header("Content-Type", "application/json")
@@ -236,15 +243,35 @@ public class PurchaseOrderApiClient {
         );
     }
 
-    public void createPurchaseOrder(String poNumber, String deliveryDate) throws Exception {
-        createPurchaseOrder(poNumber, deliveryDate, OrderType.DOMESTIC, BigDecimal.ZERO);
+    public List<CustomerResponse> getCustomers() throws Exception {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(BASE_URL + "/windows/customers"))
+                .GET()
+                .build();
+        HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+        ensureStatus(response, 200, "Failed to fetch customers");
+        return objectMapper.readValue(response.body(), objectMapper.getTypeFactory()
+                .constructCollectionType(List.class, CustomerResponse.class));
     }
 
-    public void createPurchaseOrder(String poNumber, String deliveryDate,
+    public CustomerResponse createCustomer(CreateCustomerRequest customer) throws Exception {
+        HttpResponse<String> response = sendJson("POST", BASE_URL + "/windows/customers",
+                objectMapper.writeValueAsString(customer), 201, "Failed to create customer");
+        return objectMapper.readValue(response.body(), CustomerResponse.class);
+    }
+
+    public CustomerResponse updateCustomer(UUID customerId, UpdateCustomerRequest customer) throws Exception {
+        HttpResponse<String> response = sendJson("PUT", BASE_URL + "/windows/customers/" + customerId,
+                objectMapper.writeValueAsString(customer), 200, "Failed to update customer");
+        return objectMapper.readValue(response.body(), CustomerResponse.class);
+    }
+
+    public void createPurchaseOrder(UUID customerId, String poNumber, String deliveryDate,
                                     OrderType orderType, BigDecimal allocatedAmount) throws Exception {
 
         String json = objectMapper.writeValueAsString(Map.of(
                 "poNumber", poNumber,
+                "customerId", customerId,
                 "deliveryDate", deliveryDate,
                 "orderType", orderType.name(),
                 "allocatedPurchaseAmount", allocatedAmount

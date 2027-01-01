@@ -65,6 +65,15 @@
                        GridPane.columnIndex="1"
                        GridPane.rowIndex="4"/>
 
+            <Label text="Customer" GridPane.columnIndex="0" GridPane.rowIndex="5"/>
+            <ComboBox fx:id="customerComboBox"
+                      GridPane.columnIndex="1"
+                      GridPane.rowIndex="5"/>
+            <Button text="New customer"
+                    onAction="#addCustomer"
+                    GridPane.columnIndex="2"
+                    GridPane.rowIndex="5"/>
+
         </GridPane>
 
         <Label text="Documents"/>

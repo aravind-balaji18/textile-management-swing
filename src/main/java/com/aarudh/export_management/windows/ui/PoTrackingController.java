@@ -38,6 +38,9 @@ public class PoTrackingController {
     private TableColumn<PurchaseOrderRow, String> poNumberColumn;
 
     @FXML
+    private TableColumn<PurchaseOrderRow, String> customerNameColumn;
+
+    @FXML
     private TableColumn<PurchaseOrderRow, LocalDate> deliveryDateColumn;
 
     @FXML
@@ -71,6 +74,9 @@ public class PoTrackingController {
     private void initialize() {
         poNumberColumn.setCellValueFactory(
                 cellData -> cellData.getValue().poNumberProperty());
+        customerNameColumn.setCellValueFactory(
+                cellData -> new ReadOnlyObjectWrapper<>(cellData.getValue().getCustomerName() == null
+                        ? "Unassigned" : cellData.getValue().getCustomerName()));
         deliveryDateColumn.setCellValueFactory(
                 cellData -> cellData.getValue().deliveryDateProperty());
         statusColumn.setCellValueFactory(
@@ -144,7 +150,8 @@ public class PoTrackingController {
             List<PurchaseOrderResponse> purchaseOrders = apiClient.getAllPurchaseOrders();
             ObservableList<PurchaseOrderRow> rows = FXCollections.observableArrayList();
             for (PurchaseOrderResponse po : purchaseOrders) {
-                rows.add(new PurchaseOrderRow(po.id(), po.poNumber(), po.deliveryDate(),
+                rows.add(new PurchaseOrderRow(po.id(), po.customerId(), po.customerName(),
+                        po.poNumber(), po.deliveryDate(),
                         po.status().toString(), po.documents(), po.orderType(), po.allocatedPurchaseAmount()));
             }
             poTable.setItems(rows);
@@ -251,6 +258,16 @@ public class PoTrackingController {
         Stage stage = (Stage) poTable.getScene().getWindow();
         stage.setScene(new Scene(root));
         stage.setTitle("Aarudh Export - Create PO");
+    }
+
+    @FXML
+    private void openCustomers() throws IOException {
+        FXMLLoader loader = new FXMLLoader(getClass().getResource(
+                "/com/aarudh/export_management/po/customer-management.fxml"));
+        Parent root = loader.load();
+        Stage stage = (Stage) poTable.getScene().getWindow();
+        stage.setScene(new Scene(root));
+        stage.setTitle("Aarudh Export - Customers");
     }
 
     private void enableCopy() {

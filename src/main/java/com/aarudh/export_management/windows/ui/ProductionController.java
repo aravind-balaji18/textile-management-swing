@@ -190,7 +190,8 @@ public class ProductionController {
         PurchaseOrderResponse refreshed = apiClient.getAllPurchaseOrders().stream()
                 .filter(po -> po.id().equals(purchaseOrder.getPoId()))
                 .findFirst().orElseThrow(() -> new IllegalArgumentException("PO no longer exists"));
-        purchaseOrder = new PurchaseOrderRow(refreshed.id(), refreshed.poNumber(), refreshed.deliveryDate(),
+        purchaseOrder = new PurchaseOrderRow(refreshed.id(), refreshed.customerId(), refreshed.customerName(),
+                refreshed.poNumber(), refreshed.deliveryDate(),
                 refreshed.status().name(), refreshed.documents(), refreshed.orderType(),
                 refreshed.allocatedPurchaseAmount());
         poHeading.setText(purchaseOrder.getPoNumber() + "  |  " + purchaseOrder.getOrderType());

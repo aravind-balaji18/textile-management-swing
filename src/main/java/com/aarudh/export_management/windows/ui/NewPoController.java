@@ -1,5 +1,6 @@
 package com.aarudh.export_management.windows.ui;
 
+import com.aarudh.export_management.dto.CustomerResponse;
 import com.aarudh.export_management.windows.client.PurchaseOrderApiClient;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
@@ -10,9 +11,11 @@ import javafx.scene.control.DatePicker;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ComboBox;
 import javafx.stage.Stage;
+import javafx.util.StringConverter;
 import com.aarudh.export_management.model.enums.OrderType;
 
 import java.math.BigDecimal;
+import java.util.UUID;
 
 public class NewPoController {
 
@@ -21,6 +24,9 @@ public class NewPoController {
 
     @FXML
     private DatePicker deliveryDatePicker;
+
+    @FXML
+    private ComboBox<CustomerResponse> customerComboBox;
 
     @FXML
     private ComboBox<OrderType> orderTypeComboBox;
@@ -36,6 +42,24 @@ public class NewPoController {
         orderTypeComboBox.getItems().setAll(OrderType.values());
         orderTypeComboBox.setValue(OrderType.DOMESTIC);
         allocatedAmountField.setText("0");
+        customerComboBox.setConverter(new StringConverter<>() {
+            @Override
+            public String toString(CustomerResponse customer) {
+                if (customer == null) return "";
+                String contacts = java.util.stream.Stream.of(customer.email(), customer.phone())
+                        .filter(value -> value != null && !value.isBlank())
+                        .collect(java.util.stream.Collectors.joining(" / "));
+                return customer.name() + (contacts.isEmpty() ? "" : " — " + contacts);
+            }
+
+            @Override
+            public CustomerResponse fromString(String value) {
+                return customerComboBox.getItems().stream()
+                        .filter(customer -> customer.name().equals(value))
+                        .findFirst().orElse(null);
+            }
+        });
+        reloadCustomers(null);
     }
 
     @FXML
@@ -57,8 +81,13 @@ public class NewPoController {
             showError("PO number and delivery date are required.");
             return;
         }
+        CustomerResponse customer = customerComboBox.getValue();
+        if (customer == null) {
+            showError("Select a customer or create a new one before creating the PO.");
+            return;
+        }
         try {
-            apiClient.createPurchaseOrder(poNumber,
+            apiClient.createPurchaseOrder(customer.id(), poNumber,
                     deliveryDate.toString(),
                     orderTypeComboBox.getValue(),
                     new BigDecimal(allocatedAmountField.getText().trim()));
@@ -71,6 +100,25 @@ public class NewPoController {
             showPoTrackingScreen();
         } catch (Exception e) {
             showError(e.getMessage());
+        }
+    }
+
+    @FXML
+    private void addCustomer() {
+        CustomerFormDialog.show(customerComboBox.getScene().getWindow(), null)
+                .ifPresent(customer -> reloadCustomers(customer.id()));
+    }
+
+    private void reloadCustomers(UUID selectedCustomerId) {
+        try {
+            var customers = apiClient.getCustomers();
+            customerComboBox.getItems().setAll(customers);
+            if (selectedCustomerId != null) {
+                customers.stream().filter(customer -> customer.id().equals(selectedCustomerId))
+                        .findFirst().ifPresent(customerComboBox::setValue);
+            }
+        } catch (Exception e) {
+            showError("Unable to load customers. " + e.getMessage());
         }
     }
 

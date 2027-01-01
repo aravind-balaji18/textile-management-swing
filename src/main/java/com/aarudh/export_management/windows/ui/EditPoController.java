@@ -1,6 +1,7 @@
 package com.aarudh.export_management.windows.ui;
 
 import com.aarudh.export_management.dto.DocumentResponse;
+import com.aarudh.export_management.dto.CustomerResponse;
 import com.aarudh.export_management.model.enums.PendingReason;
 import com.aarudh.export_management.model.enums.PoDocumentStatus;
 import com.aarudh.export_management.model.enums.PoDocumentType;
@@ -15,11 +16,12 @@ import javafx.scene.control.*;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
 import javafx.stage.Window;
+import javafx.util.StringConverter;
 
 import java.io.File;
 import java.io.IOException;
-import java.time.LocalDate;
 import java.util.Optional;
+import java.util.UUID;
 
 public class EditPoController {
 
@@ -28,6 +30,9 @@ public class EditPoController {
 
     @FXML
     private DatePicker deliveryDatePicker;
+
+    @FXML
+    private ComboBox<CustomerResponse> customerComboBox;
 
     @FXML
     private ComboBox<OrderType> orderTypeComboBox;
@@ -97,6 +102,23 @@ public class EditPoController {
     @FXML
     private void initialize() {
         orderTypeComboBox.getItems().setAll(OrderType.values());
+        customerComboBox.setConverter(new StringConverter<>() {
+            @Override
+            public String toString(CustomerResponse customer) {
+                if (customer == null) return "";
+                String contacts = java.util.stream.Stream.of(customer.email(), customer.phone())
+                        .filter(value -> value != null && !value.isBlank())
+                        .collect(java.util.stream.Collectors.joining(" / "));
+                return customer.name() + (contacts.isEmpty() ? "" : " — " + contacts);
+            }
+
+            @Override
+            public CustomerResponse fromString(String value) {
+                return customerComboBox.getItems().stream()
+                        .filter(customer -> customer.name().equals(value))
+                        .findFirst().orElse(null);
+            }
+        });
         saveButton.setOnAction(event -> savePurchaseOrder());
         cancelButton.setOnAction(event -> goBack());
         poSheetButton.setOnAction(event ->
@@ -267,6 +289,11 @@ public class EditPoController {
     }
 
     private void savePurchaseOrder() {
+        CustomerResponse customer = customerComboBox.getValue();
+        if (customer == null) {
+            showError("Select a customer before saving the PO.");
+            return;
+        }
         try {
             PurchaseOrderApiClient apiClient =
                     new PurchaseOrderApiClient();
@@ -276,7 +303,8 @@ public class EditPoController {
                     deliveryDatePicker.getValue().toString(),
                     statusComboBox.getValue(),
                     orderTypeComboBox.getValue(),
-                    new java.math.BigDecimal(allocatedAmountField.getText().trim())
+                    new java.math.BigDecimal(allocatedAmountField.getText().trim()),
+                    customer.id()
             );
             Alert alert = new Alert(Alert.AlertType.INFORMATION);
             alert.setTitle("Update Successful");
@@ -433,6 +461,7 @@ public class EditPoController {
 
     public void setPurchaseOrder(PurchaseOrderRow purchaseOrder) {
         this.purchaseOrder = purchaseOrder;
+        loadCustomers(purchaseOrder.getCustomerId());
         poNumberField.setText(purchaseOrder.getPoNumber());
         deliveryDatePicker.setValue(purchaseOrder.getDeliveryDate());
         orderTypeComboBox.setValue(purchaseOrder.getOrderType());
@@ -444,5 +473,24 @@ public class EditPoController {
         );
         statusComboBox.setValue(purchaseOrder.getStatus());
         loadDocumentStatus();
+    }
+
+    @FXML
+    private void addCustomer() {
+        CustomerFormDialog.show(customerComboBox.getScene().getWindow(), null)
+                .ifPresent(customer -> loadCustomers(customer.id()));
+    }
+
+    private void loadCustomers(UUID selectedCustomerId) {
+        try {
+            var customers = new PurchaseOrderApiClient().getCustomers();
+            customerComboBox.getItems().setAll(customers);
+            if (selectedCustomerId != null) {
+                customers.stream().filter(customer -> customer.id().equals(selectedCustomerId))
+                        .findFirst().ifPresent(customerComboBox::setValue);
+            }
+        } catch (Exception e) {
+            showError("Unable to load customers. " + e.getMessage());
+        }
     }
 }
