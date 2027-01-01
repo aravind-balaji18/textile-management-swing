@@ -7,6 +7,8 @@ import com.aarudh.export_management.model.enums.PendingReason;
 import com.aarudh.export_management.model.enums.PoDocumentStatus;
 import com.aarudh.export_management.model.enums.PoDocumentType;
 import com.aarudh.export_management.windows.client.PurchaseOrderApiClient;
+import com.aarudh.export_management.windows.client.SessionClient;
+import com.aarudh.export_management.dto.Access.Permission;
 import com.aarudh.export_management.windows.dto.PurchaseOrderRow;
 import javafx.beans.property.StringProperty;
 import javafx.beans.binding.Bindings;
@@ -72,9 +74,18 @@ public class PoTrackingController {
     @FXML
     private TableColumn<PurchaseOrderRow, Void> productionColumn;
     @FXML private TableColumn<PurchaseOrderRow, Void> checklistColumn;
+    @FXML private Button configurationButton;
+    @FXML private Button accessButton;
+    @FXML private Label signedInUser;
 
     @FXML
     private void initialize() {
+        var session = SessionClient.current();
+        signedInUser.setText(session.username());
+        configurationButton.setVisible(session.can(Permission.CONFIGURE_WORKFLOW));
+        configurationButton.setManaged(configurationButton.isVisible());
+        accessButton.setVisible(session.can(Permission.MANAGE_USERS));
+        accessButton.setManaged(accessButton.isVisible());
         poNumberColumn.setCellValueFactory(
                 cellData -> cellData.getValue().poNumberProperty());
         customerNameColumn.setCellValueFactory(
@@ -188,6 +199,7 @@ public class PoTrackingController {
     }
 
     private void loadPurchaseOrders() {
+        if (!SessionClient.signedIn()) return;
         try {
             PurchaseOrderApiClient apiClient = new PurchaseOrderApiClient();
             display(apiClient.getAllPurchaseOrders());
@@ -205,6 +217,17 @@ public class PoTrackingController {
         }
         poTable.getItems().setAll(rows);
         if (!poTable.getSortOrder().isEmpty()) poTable.sort();
+    }
+
+    @FXML
+    private void openAccess() {
+        new AccessManagement().show(poTable.getScene().getWindow());
+    }
+
+    @FXML
+    private void signOut() {
+        MorningReminder.stop();
+        SessionClient.current().logout();
     }
 
     @FXML

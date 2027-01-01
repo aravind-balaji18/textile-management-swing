@@ -20,8 +20,8 @@
         </columns>
     </TableView>
     <HBox spacing="10">
-        <Button text="Add customer" onAction="#addCustomer"/>
-        <Button text="Edit selected" onAction="#editCustomer"/>
+        <Button fx:id="addButton" text="Add customer" onAction="#addCustomer"/>
+        <Button fx:id="editButton" text="Edit selected" onAction="#editCustomer"/>
         <Button text="Back to POs" onAction="#backToTracking"/>
     </HBox>
 </VBox>

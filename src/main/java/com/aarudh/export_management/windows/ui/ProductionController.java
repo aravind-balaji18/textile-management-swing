@@ -44,6 +44,11 @@ public class ProductionController {
     @FXML
     private void initialize() {
         logArea.setEditable(false);
+        poHeading.sceneProperty().addListener((observable, before, scene) -> {
+            if (scene != null) scene.windowProperty().addListener((property, prior, window) -> {
+                if (window == null) stopCountdown();
+            });
+        });
     }
 
     public void setPurchaseOrder(PurchaseOrderRow purchaseOrder) {

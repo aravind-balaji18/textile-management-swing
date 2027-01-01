@@ -69,7 +69,7 @@
             <ComboBox fx:id="customerComboBox"
                       GridPane.columnIndex="1"
                       GridPane.rowIndex="5"/>
-            <Button text="New customer"
+            <Button fx:id="newCustomerButton" text="New customer"
                     onAction="#addCustomer"
                     GridPane.columnIndex="2"
                     GridPane.rowIndex="5"/>

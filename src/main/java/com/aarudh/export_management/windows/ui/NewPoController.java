@@ -1,13 +1,16 @@
 package com.aarudh.export_management.windows.ui;
 
 import com.aarudh.export_management.dto.CustomerResponse;
-import com.aarudh.export_management.dto.Workflow.Config;
+import com.aarudh.export_management.dto.Workflow.TemplateName;
+import com.aarudh.export_management.dto.Access.Permission;
+import com.aarudh.export_management.windows.client.SessionClient;
 import com.aarudh.export_management.windows.client.PurchaseOrderApiClient;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
 import javafx.scene.control.DatePicker;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ComboBox;
@@ -33,6 +36,7 @@ public class NewPoController {
     private ComboBox<OrderType> orderTypeComboBox;
 
     @FXML private ComboBox<String> workflowTemplate;
+    @FXML private Button newCustomerButton;
 
     @FXML
     private TextField allocatedAmountField;
@@ -42,17 +46,18 @@ public class NewPoController {
 
     @FXML
     private void initialize() {
+        newCustomerButton.setDisable(!SessionClient.current().can(Permission.CREATE_CUSTOMER));
         orderTypeComboBox.getItems().setAll(OrderType.values());
         orderTypeComboBox.setValue(OrderType.DOMESTIC);
         try {
-            var templates = apiClient.configurations();
+            var templates = apiClient.templateNames();
             orderTypeComboBox.valueProperty().addListener((property, prior, type) -> {
                 workflowTemplate.getItems().setAll(templates.stream()
-                        .filter(c -> c.type() == type).map(Config::name).toList());
+                        .filter(c -> c.type() == type).map(TemplateName::name).toList());
                 workflowTemplate.setValue("Standard");
             });
             workflowTemplate.getItems().setAll(templates.stream()
-                    .filter(c -> c.type() == orderTypeComboBox.getValue()).map(Config::name).toList());
+                    .filter(c -> c.type() == orderTypeComboBox.getValue()).map(TemplateName::name).toList());
             workflowTemplate.setValue("Standard");
         } catch (Exception e) {
             showError("Cannot load workflow templates. " + e.getMessage());

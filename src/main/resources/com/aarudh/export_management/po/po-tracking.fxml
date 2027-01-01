@@ -23,9 +23,12 @@
                      </font>
                   </Label>
                   <Region HBox.hgrow="ALWAYS" />
-                  <Button mnemonicParsing="false" onAction="#openConfiguration" text="Configuration" />
+                  <Button fx:id="configurationButton" mnemonicParsing="false" onAction="#openConfiguration" text="Configuration" />
+                  <Button fx:id="accessButton" onAction="#openAccess" text="Users &amp; roles" />
                   <Button mnemonicParsing="false" onAction="#openCustomers" text="Customers" />
                   <Button mnemonicParsing="false" onAction="#openNewPo" text="+ New PO" />
+                  <Label fx:id="signedInUser" maxWidth="150" />
+                  <Button onAction="#signOut" text="Sign out" />
                </children>
                <padding>
                   <Insets bottom="10.0" left="20.0" right="20.0" top="10.0" />

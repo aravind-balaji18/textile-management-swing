@@ -7,6 +7,8 @@ import com.aarudh.export_management.model.enums.PoDocumentStatus;
 import com.aarudh.export_management.model.enums.PoDocumentType;
 import com.aarudh.export_management.model.enums.OrderType;
 import com.aarudh.export_management.windows.client.PurchaseOrderApiClient;
+import com.aarudh.export_management.windows.client.SessionClient;
+import com.aarudh.export_management.dto.Access.Permission;
 import com.aarudh.export_management.windows.dto.PurchaseOrderRow;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
@@ -24,6 +26,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 public class EditPoController {
+    @FXML private Button newCustomerButton;
 
     @FXML
     private TextField poNumberField;
@@ -101,6 +104,7 @@ public class EditPoController {
 
     @FXML
     private void initialize() {
+        newCustomerButton.setDisable(!SessionClient.current().can(Permission.CREATE_CUSTOMER));
         orderTypeComboBox.getItems().setAll(OrderType.values());
         customerComboBox.setConverter(new StringConverter<>() {
             @Override

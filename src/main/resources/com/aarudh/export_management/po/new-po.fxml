@@ -36,7 +36,7 @@
                      <font><Font name="System Bold" size="14.0" /></font>
                   </Label>
                   <ComboBox fx:id="customerComboBox" prefHeight="40.0" prefWidth="220.0" promptText="Select a customer" />
-                  <Button mnemonicParsing="false" onAction="#addCustomer" text="+ New" />
+                  <Button fx:id="newCustomerButton" mnemonicParsing="false" onAction="#addCustomer" text="+ New" />
                </children>
             </HBox>
             <HBox alignment="CENTER_LEFT" prefHeight="100.0" prefWidth="450.0" spacing="15.0">

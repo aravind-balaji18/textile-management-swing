@@ -22,7 +22,6 @@ import java.awt.Desktop;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -33,13 +32,9 @@ import java.util.Map;
 import java.util.UUID;
 
 public class PurchaseOrderApiClient {
-    private static final String BASE_URL = resolveBaseUrl();
-    private final HttpClient httpClient;
-    private ObjectMapper objectMapper = new ObjectMapper();
-
-    public PurchaseOrderApiClient() {
-        this.httpClient = HttpClient.newHttpClient();
-    }
+    static final String BASE_URL = resolveBaseUrl();
+    private final SessionClient httpClient = SessionClient.current();
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     private static String resolveBaseUrl() {
         String baseUrl = System.getProperty("export-management.api-url");
@@ -367,6 +362,10 @@ public class PurchaseOrderApiClient {
 
     public List<Config> configurations() throws Exception {
         return List.of(workflowGet("", Config[].class));
+    }
+
+    public List<TemplateName> templateNames() throws Exception {
+        return List.of(workflowGet("/templates", TemplateName[].class));
     }
 
     public Config saveWorkflow(Save request) throws Exception {

@@ -4,6 +4,7 @@ import com.aarudh.export_management.dto.PurchaseOrderResponse;
 import com.aarudh.export_management.dto.Workflow.*;
 import com.aarudh.export_management.model.enums.ProductionStage;
 import com.aarudh.export_management.windows.client.PurchaseOrderApiClient;
+import com.aarudh.export_management.windows.client.SessionClient;
 import javafx.animation.Animation;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
@@ -23,13 +24,13 @@ import java.util.function.Consumer;
 
 public final class MorningReminder {
     static final BooleanProperty pulse = new SimpleBooleanProperty();
-    private static final PurchaseOrderApiClient api = new PurchaseOrderApiClient();
     private static final Map<UUID, String> lastSlot = new HashMap<>();
     private static Set<String> activeAlerts = Set.of();
     private static final Map<UUID, EnumSet<ProductionStage>> highlights = new HashMap<>();
     private static final Set<UUID> materials = new HashSet<>();
     private static Consumer<List<PurchaseOrderResponse>> refresh;
     private static Timeline timeline;
+    private static Timeline flash;
     private static boolean loading;
     private static boolean failed;
     private static WeakReference<Button> yarn;
@@ -44,10 +45,26 @@ public final class MorningReminder {
         timeline = new Timeline(new KeyFrame(Duration.seconds(30), event -> poll()));
         timeline.setCycleCount(Animation.INDEFINITE);
         timeline.play();
-        Timeline flash = new Timeline(new KeyFrame(Duration.seconds(1), e -> pulse.set(!pulse.get())));
+        flash = new Timeline(new KeyFrame(Duration.seconds(1), e -> pulse.set(!pulse.get())));
         flash.setCycleCount(Animation.INDEFINITE);
         flash.play();
         poll();
+    }
+
+    public static void stop() {
+        if (timeline == null) return;
+        timeline.stop();
+        flash.stop();
+        timeline = null;
+        refresh = null;
+        showing = null;
+        loading = false;
+        failed = false;
+        lastSlot.clear();
+        activeAlerts = Set.of();
+        highlights.clear();
+        materials.clear();
+        pulse.set(false);
     }
 
     static void onRefresh(Consumer<List<PurchaseOrderResponse>> listener) {
@@ -63,12 +80,15 @@ public final class MorningReminder {
     }
 
     private static void poll() {
-        if (loading) return;
+        if (loading || !SessionClient.signedIn()) return;
+        var activeTimer = timeline;
+        var api = new PurchaseOrderApiClient();
         loading = true;
         Thread.startVirtualThread(() -> {
             try {
                 var orders = api.getAllPurchaseOrders();
                 Platform.runLater(() -> {
+                    if (timeline != activeTimer) return;
                     loading = false;
                     failed = false;
                     if (refresh != null) refresh.accept(orders);
@@ -76,6 +96,7 @@ public final class MorningReminder {
                 });
             } catch (Exception ex) {
                 Platform.runLater(() -> {
+                    if (timeline != activeTimer) return;
                     loading = false;
                     if (!failed) new Alert(Alert.AlertType.WARNING, "PO alerts could not refresh: " + ex.getMessage()).show();
                     failed = true;

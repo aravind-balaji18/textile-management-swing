@@ -2,15 +2,27 @@
 
 JavaFX desktop client for the textile management application.
 
-The desktop client depends on `com.aarudh:textile-management-commons:0.3.0`. Run `mvn clean install` in the matching commons checkout and start the matching backend first. For a published release, configure Maven credentials in `~/.m2/settings.xml` using server id `github` and a GitHub personal access token (classic) with `read:packages`. Keep the token out of source control.
+The desktop client depends on `com.aarudh:textile-management-commons:0.4.0`. With JDK 21, run `mvn clean install` in the matching commons checkout and start the matching backend first. For a published release, configure Maven credentials in `~/.m2/settings.xml` using server id `github` and a GitHub personal access token (classic) with `read:packages`. Keep the token out of source control.
 
 ```bash
 mvn javafx:run
 ```
 
-The client connects to `http://localhost:8080/api/v1` by default. Set `EXPORT_MANAGEMENT_API_URL` or the `export-management.api-url` Java system property to use another backend URL.
+The client connects to `http://localhost:8080/api/v1` by default. Set `EXPORT_MANAGEMENT_API_URL` or the `export-management.api-url` Java system property to use another backend URL. Use HTTPS when connecting to another machine.
 
-Use **Customers** from the PO tracking screen to add or edit customer details. New POs must be linked to a customer; customers can also be added directly from the PO form. A customer needs a name and at least one of email or phone. Addresses and GST number can be added or edited later.
+## Sign in and manage access
+
+On first startup, the backend creates an administrator from `AARUDH_ADMIN_USERNAME` and `AARUDH_ADMIN_PASSWORD`. Set these on the backend only. Sign in with that account to open **Users & roles** on PO Tracking.
+
+1. **Roles > New role**: name the role and select **Create customer**, **Edit customer**, both or neither. For example, give Sales permission to create customers without changing existing records. Use **Edit role** to change its permissions later.
+2. **Users > New user**: enter a username, confirm the password (at least 12 characters, at most 72 UTF-8 bytes) and select one or more roles. Permissions from the selected roles are combined.
+3. **Users > Edit user**: change roles, uncheck **Enabled** to disable an account, or enter a new password. Leave both password fields empty to keep the existing password. You cannot edit your own account. Set up a second trusted administrator for password resets.
+
+The built-in roles cannot be edited. **ADMIN** has all permissions, including exclusive access to **Configuration** and **Users & roles**. **STAFF** can work with POs, checklists, production and uploads, and view/select customers. Adding STAFF does not cancel permissions from other roles.
+
+Use **Sign out** on PO Tracking before handing over a shared computer. Reminders run only while signed in. When your account or effective permissions change, sign in again.
+
+Use **Customers** to view customers. Add and Edit are enabled separately by permission. New POs must be linked to a customer; users with Create customer can also add one directly from the New PO or Edit PO form. A customer needs a name and at least one of email or phone. Addresses and GST number can be added or edited later.
 
 ## Configure document alerts
 
