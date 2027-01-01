@@ -466,11 +466,7 @@ public class EditPoController {
         deliveryDatePicker.setValue(purchaseOrder.getDeliveryDate());
         orderTypeComboBox.setValue(purchaseOrder.getOrderType());
         allocatedAmountField.setText(purchaseOrder.getAllocatedPurchaseAmount().toPlainString());
-        statusComboBox.getItems().setAll(
-                "INITIATED",
-                "PROCESSING",
-                "COMPLETED"
-        );
+        statusComboBox.getItems().setAll("INITIATED", "PROCESSING");
         statusComboBox.setValue(purchaseOrder.getStatus());
         loadDocumentStatus();
     }

@@ -1,6 +1,7 @@
 package com.aarudh.export_management.windows.dto;
 
 import com.aarudh.export_management.dto.DocumentResponse;
+import com.aarudh.export_management.dto.Workflow.Board;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
@@ -15,6 +16,7 @@ import com.aarudh.export_management.model.enums.OrderType;
 public class PurchaseOrderRow {
 
     private final UUID poId;
+    private final Board workflow;
     private final UUID customerId;
     private final String customerName;
 
@@ -32,8 +34,9 @@ public class PurchaseOrderRow {
     public PurchaseOrderRow(UUID poId, UUID customerId, String customerName,
                             String poNumber, LocalDate deliveryDate, String status,
                             List<DocumentResponse> documents, OrderType orderType,
-                            BigDecimal allocatedPurchaseAmount) {
+                            BigDecimal allocatedPurchaseAmount, Board workflow) {
         this.poId = poId;
+        this.workflow = workflow;
         this.customerId = customerId;
         this.customerName = customerName;
         this.poNumber.set(poNumber);
@@ -46,6 +49,10 @@ public class PurchaseOrderRow {
 
     public UUID getPoId() {
         return poId;
+    }
+
+    public Board getWorkflow() {
+        return workflow;
     }
 
     public UUID getCustomerId() {

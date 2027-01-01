@@ -4,7 +4,7 @@ import com.aarudh.export_management.dto.CreateProductionLogRequest;
 import com.aarudh.export_management.dto.DocumentResponse;
 import com.aarudh.export_management.dto.PurchaseInvoiceTotalsResponse;
 import com.aarudh.export_management.dto.PurchaseOrderResponse;
-import com.aarudh.export_management.model.enums.OrderType;
+import com.aarudh.export_management.dto.Workflow;
 import com.aarudh.export_management.model.enums.PoDocumentStatus;
 import com.aarudh.export_management.model.enums.PoDocumentType;
 import com.aarudh.export_management.model.enums.ProductionStage;
@@ -53,7 +53,7 @@ public class ProductionController {
         countdown = new Timeline(new KeyFrame(Duration.seconds(1), event -> updateCountdown()));
         countdown.setCycleCount(Timeline.INDEFINITE);
         countdown.play();
-        MorningReminder.highlight(yarnButton, weavingButton, materialsButton);
+        MorningReminder.highlight(purchaseOrder.getPoId(), yarnButton, weavingButton, materialsButton);
     }
 
     @FXML private void yarnDespatched() { openProductionLog(ProductionStage.YARN_DESPATCHED); }
@@ -149,16 +149,22 @@ public class ProductionController {
     }
 
     @FXML
+    private void checklist() {
+        try {
+            new WorkflowChecklist().show(poHeading.getScene().getWindow(), purchaseOrder.getPoId(),
+                    purchaseOrder.getPoNumber(), apiClient.board(purchaseOrder.getPoId()));
+            refreshPurchaseOrder();
+        } catch (Exception ex) {
+            showError(ex.getMessage());
+        }
+    }
+
+    @FXML
     private void dispatch() {
         try {
             apiClient.startDispatch(purchaseOrder.getPoId());
             refreshPurchaseOrder();
-            List<PoDocumentType> required = purchaseOrder.getOrderType() == OrderType.EXPORT
-                    ? List.of(PoDocumentType.EXPORT_INVOICE, PoDocumentType.PACKING_LIST,
-                            PoDocumentType.SHIPPING_BILL, PoDocumentType.SEA_WAY_BILL,
-                            PoDocumentType.BILL_OF_LADING)
-                    : List.of(PoDocumentType.DOMESTIC_INVOICE, PoDocumentType.PACKING_LIST,
-                            PoDocumentType.E_WAY_BILL);
+            List<PoDocumentType> required = Workflow.dispatch(purchaseOrder.getOrderType());
             for (PoDocumentType type : required) {
                 if (isUploaded(type)) continue;
                 Alert prompt = new Alert(Alert.AlertType.CONFIRMATION);
@@ -175,7 +181,9 @@ public class ProductionController {
                 apiClient.uploadDocument(purchaseOrder.getPoId(), type, file);
                 refreshPurchaseOrder();
             }
-            showInfo("Dispatch recorded. Upload any remaining required documents to close this PO.");
+            var board = purchaseOrder.getWorkflow();
+            showInfo(board.closed() ? "Dispatch recorded. PO closed." :
+                    "Dispatch started. Open Checklist & processes to resolve: " + String.join(", ", board.closureBlockers()));
         } catch (Exception e) {
             showError(e.getMessage());
         }
@@ -193,7 +201,7 @@ public class ProductionController {
         purchaseOrder = new PurchaseOrderRow(refreshed.id(), refreshed.customerId(), refreshed.customerName(),
                 refreshed.poNumber(), refreshed.deliveryDate(),
                 refreshed.status().name(), refreshed.documents(), refreshed.orderType(),
-                refreshed.allocatedPurchaseAmount());
+                refreshed.allocatedPurchaseAmount(), refreshed.workflow());
         poHeading.setText(purchaseOrder.getPoNumber() + "  |  " + purchaseOrder.getOrderType());
     }
 
@@ -216,7 +224,7 @@ public class ProductionController {
 
             TextInputDialog statusDialog = new TextInputDialog();
             statusDialog.setTitle("Production status");
-            statusDialog.setHeaderText("Status");
+            statusDialog.setHeaderText("Use STARTED or COMPLETED to trigger a linked workflow process, or enter a note.");
             Optional<String> status = statusDialog.showAndWait();
             if (status.isEmpty()) return;
 

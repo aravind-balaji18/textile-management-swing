@@ -2,12 +2,14 @@ package com.aarudh.export_management.windows.ui;
 
 import com.aarudh.export_management.dto.DocumentResponse;
 import com.aarudh.export_management.dto.PurchaseOrderResponse;
+import com.aarudh.export_management.dto.Workflow.*;
 import com.aarudh.export_management.model.enums.PendingReason;
 import com.aarudh.export_management.model.enums.PoDocumentStatus;
 import com.aarudh.export_management.model.enums.PoDocumentType;
 import com.aarudh.export_management.windows.client.PurchaseOrderApiClient;
 import com.aarudh.export_management.windows.dto.PurchaseOrderRow;
 import javafx.beans.property.StringProperty;
+import javafx.beans.binding.Bindings;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -69,6 +71,7 @@ public class PoTrackingController {
 
     @FXML
     private TableColumn<PurchaseOrderRow, Void> productionColumn;
+    @FXML private TableColumn<PurchaseOrderRow, Void> checklistColumn;
 
     @FXML
     private void initialize() {
@@ -98,6 +101,46 @@ public class PoTrackingController {
         actionColumn.setCellFactory(column -> createActionCell("Edit", this::openEditPo));
         productionColumn.setCellFactory(column ->
                 createActionCell("Production Status", this::openProduction));
+        checklistColumn.setCellFactory(column -> new TableCell<>() {
+            private final Button info = new Button();
+            {
+                info.setTooltip(new Tooltip("View document deadlines, reasons and processes"));
+                info.setOnAction(event -> openChecklist(getTableRow().getItem()));
+            }
+
+            @Override
+            protected void updateItem(Void value, boolean empty) {
+                super.updateItem(value, empty);
+                PurchaseOrderRow row = getTableRow() == null ? null : getTableRow().getItem();
+                if (empty || row == null) {
+                    setGraphic(null);
+                    return;
+                }
+                Board board = row.getWorkflow();
+                long pending = board.tasks().stream().filter(t -> t.rule().required() && !t.satisfied()).count();
+                info.setText("\u24d8  " + (board.closed() ? "Closed" : pending + " pending"
+                        + (board.level() == Level.NORMAL ? "" : " / " + board.level())));
+                setGraphic(info);
+            }
+        });
+        poTable.setRowFactory(table -> {
+            TableRow<PurchaseOrderRow> row = new TableRow<>();
+            row.styleProperty().bind(Bindings.createStringBinding(() -> {
+                if (row.isEmpty() || row.getItem() == null) return "";
+                Board board = row.getItem().getWorkflow();
+                boolean complete = board.tasks().stream().filter(t -> t.rule().required()).allMatch(Task::satisfied);
+                boolean flashing = board.notifications().flash() && board.level() == Level.OVERDUE
+                        && board.tasks().stream().anyMatch(t -> t.level() == Level.OVERDUE && t.rule().escalation().flash());
+                String color = flashing && MorningReminder.pulse.get() ? "#ff9898"
+                        : WorkflowChecklist.color(board.level(), complete, board.closed());
+                return "-fx-background-color: " + color + ";";
+            }, row.itemProperty(), row.emptyProperty(), MorningReminder.pulse));
+            return row;
+        });
+        poTable.sceneProperty().addListener((observable, before, scene) -> {
+            if (scene != null) scene.windowProperty().addListener((property, prior, window) ->
+                    MorningReminder.onRefresh(window == null ? null : this::display));
+        });
         loadPurchaseOrders();
         poNumberColumn.setSortable(true);
         statusColumn.setSortable(true);
@@ -147,17 +190,33 @@ public class PoTrackingController {
     private void loadPurchaseOrders() {
         try {
             PurchaseOrderApiClient apiClient = new PurchaseOrderApiClient();
-            List<PurchaseOrderResponse> purchaseOrders = apiClient.getAllPurchaseOrders();
-            ObservableList<PurchaseOrderRow> rows = FXCollections.observableArrayList();
-            for (PurchaseOrderResponse po : purchaseOrders) {
-                rows.add(new PurchaseOrderRow(po.id(), po.customerId(), po.customerName(),
-                        po.poNumber(), po.deliveryDate(),
-                        po.status().toString(), po.documents(), po.orderType(), po.allocatedPurchaseAmount()));
-            }
-            poTable.setItems(rows);
+            display(apiClient.getAllPurchaseOrders());
         } catch (Exception e) {
-            e.printStackTrace();
+            showError(e.getMessage());
         }
+    }
+
+    private void display(List<PurchaseOrderResponse> purchaseOrders) {
+        ObservableList<PurchaseOrderRow> rows = FXCollections.observableArrayList();
+        for (PurchaseOrderResponse po : purchaseOrders) {
+            rows.add(new PurchaseOrderRow(po.id(), po.customerId(), po.customerName(),
+                    po.poNumber(), po.deliveryDate(), po.status().toString(), po.documents(),
+                    po.orderType(), po.allocatedPurchaseAmount(), po.workflow()));
+        }
+        poTable.getItems().setAll(rows);
+        if (!poTable.getSortOrder().isEmpty()) poTable.sort();
+    }
+
+    @FXML
+    private void openConfiguration() {
+        new WorkflowConfiguration().show(poTable.getScene().getWindow());
+        loadPurchaseOrders();
+    }
+
+    private void openChecklist(PurchaseOrderRow row) {
+        if (row == null) return;
+        new WorkflowChecklist().show(poTable.getScene().getWindow(), row.getPoId(), row.getPoNumber(), row.getWorkflow());
+        loadPurchaseOrders();
     }
 
     private void openProduction(PurchaseOrderRow row) {
@@ -177,7 +236,7 @@ public class PoTrackingController {
 
     private void showError(String message) {
         Alert alert = new Alert(Alert.AlertType.ERROR);
-        alert.setTitle("Unable to open production status");
+        alert.setTitle("Purchase order error");
         alert.setHeaderText(null);
         alert.setContentText(message);
         alert.showAndWait();
@@ -213,7 +272,7 @@ public class PoTrackingController {
                     Button openButton = new Button("✓ Open");
                     openButton.setOnAction(event -> {
                         try {
-                            new PurchaseOrderApiClient().openDocument(row.getPoId(), documentType);
+                            new PurchaseOrderApiClient().openDocument(row.getPoId(), documentType, document.fileName());
                         } catch (Exception e) {
                             showError(e.getMessage());
                         }

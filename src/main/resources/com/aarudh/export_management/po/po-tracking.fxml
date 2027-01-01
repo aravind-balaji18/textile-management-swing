@@ -22,7 +22,8 @@
                         <Font size="24.0" />
                      </font>
                   </Label>
-                  <Region prefHeight="200.0" prefWidth="200.0" />
+                  <Region HBox.hgrow="ALWAYS" />
+                  <Button mnemonicParsing="false" onAction="#openConfiguration" text="Configuration" />
                   <Button mnemonicParsing="false" onAction="#openCustomers" text="Customers" />
                   <Button mnemonicParsing="false" onAction="#openNewPo" text="+ New PO" />
                </children>
@@ -33,6 +34,7 @@
             <TableView fx:id="poTable" prefHeight="200.0" prefWidth="200.0" VBox.vgrow="ALWAYS">
               <columns>
                 <TableColumn fx:id="poNumberColumn" prefWidth="150.0" text="PO NUMBER" />
+                <TableColumn fx:id="checklistColumn" prefWidth="172" text="DOCUMENT ALERTS" />
                 <TableColumn fx:id="customerNameColumn" prefWidth="180.0" text="CUSTOMER" />
                 <TableColumn fx:id="orderTypeColumn" prefWidth="100.0" text="ORDER TYPE" />
                 <TableColumn fx:id="allocatedAmountColumn" prefWidth="130.0" text="ALLOCATED AMOUNT" />
@@ -45,9 +47,6 @@
                   <TableColumn fx:id="productionColumn" prefWidth="150.0" text="Production" />
                   <TableColumn fx:id="actionColumn" prefWidth="100.0" text="Action" />
               </columns>
-               <columnResizePolicy>
-                  <TableView fx:constant="CONSTRAINED_RESIZE_POLICY" />
-               </columnResizePolicy>
             </TableView>
          </children>
       </VBox>

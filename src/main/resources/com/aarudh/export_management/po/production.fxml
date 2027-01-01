@@ -23,6 +23,7 @@
         <Button text="Stitching Status" onAction="#stitchingStatus"/>
         <Button text="Packing Status" onAction="#packingStatus"/>
         <Button text="Invoices" onAction="#invoices"/>
+        <Button text="Checklist &amp; processes" onAction="#checklist"/>
         <Button text="Despatched" onAction="#dispatch"/>
     </HBox>
     <Label text="Recent production entries"/>

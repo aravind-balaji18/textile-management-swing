@@ -1,6 +1,7 @@
 package com.aarudh.export_management.windows.client;
 
 import com.aarudh.export_management.dto.PurchaseOrderResponse;
+import com.aarudh.export_management.dto.Workflow.*;
 import com.aarudh.export_management.dto.CreateCustomerRequest;
 import com.aarudh.export_management.dto.CustomerResponse;
 import com.aarudh.export_management.dto.UpdateCustomerRequest;
@@ -114,9 +115,9 @@ public class PurchaseOrderApiClient {
 
     }
 
-    public void openDocument(UUID poId, PoDocumentType documentType) throws Exception {
+    public void openDocument(UUID poId, PoDocumentType documentType, String fileName) throws Exception {
         openDownloadedFile(BASE_URL + "/windows/po/" + poId + "/documents/" + documentType.name(),
-                ".pdf", "Failed to fetch document");
+                extension(fileName), "Failed to fetch document");
     }
 
     public void openMaterialArtwork(UUID materialId, String fileName) throws Exception {
@@ -267,11 +268,12 @@ public class PurchaseOrderApiClient {
     }
 
     public void createPurchaseOrder(UUID customerId, String poNumber, String deliveryDate,
-                                    OrderType orderType, BigDecimal allocatedAmount) throws Exception {
+                                    OrderType orderType, BigDecimal allocatedAmount, String template) throws Exception {
 
         String json = objectMapper.writeValueAsString(Map.of(
                 "poNumber", poNumber,
                 "customerId", customerId,
+                "workflowTemplate", template,
                 "deliveryDate", deliveryDate,
                 "orderType", orderType.name(),
                 "allocatedPurchaseAmount", allocatedAmount
@@ -359,6 +361,50 @@ public class PurchaseOrderApiClient {
                 .POST(HttpRequest.BodyPublishers.noBody()).build();
         HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
         ensureStatus(response, 200, "Failed to start dispatch");
+    }
+
+    private static final String WORKFLOW = BASE_URL + "/windows/workflow";
+
+    public List<Config> configurations() throws Exception {
+        return List.of(workflowGet("", Config[].class));
+    }
+
+    public Config saveWorkflow(Save request) throws Exception {
+        return workflowPost("", request, Config.class);
+    }
+
+    public Board preview(Preview request) throws Exception {
+        return workflowPost("/preview", request, Board.class);
+    }
+
+    public Board board(UUID poId) throws Exception {
+        return workflowGet("/" + poId, Board.class);
+    }
+
+    public Board act(UUID poId, Action request) throws Exception {
+        return workflowPost("/" + poId, request, Board.class);
+    }
+
+    public void uploadVersion(UUID poId, String key, long sequence, File file) throws Exception {
+        sendFile(WORKFLOW + "/" + poId + "/files", file, Map.of("key", key, "sequence", Long.toString(sequence)));
+    }
+
+    public void openVersion(UUID poId, String key, int version, String name) throws Exception {
+        openDownloadedFile(WORKFLOW + "/" + poId + "/files?version=" + version + "&key="
+                + java.net.URLEncoder.encode(key, StandardCharsets.UTF_8), extension(name), "Unable to open version");
+    }
+
+    private <T> T workflowGet(String path, Class<T> type) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create(WORKFLOW + path)).GET().build();
+        var response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+        ensureStatus(response, 200, "Unable to load workflow");
+        return objectMapper.readValue(response.body(), type);
+    }
+
+    private <T> T workflowPost(String path, Object input, Class<T> type) throws Exception {
+        var response = sendJson("POST", WORKFLOW + path, objectMapper.writeValueAsString(input), 200,
+                "Unable to update workflow");
+        return objectMapper.readValue(response.body(), type);
     }
 
     private HttpResponse<String> sendJson(String method, String url, String json,

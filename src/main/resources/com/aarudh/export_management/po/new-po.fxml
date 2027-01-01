@@ -11,7 +11,7 @@
 <?import javafx.scene.layout.VBox?>
 <?import javafx.scene.text.Font?>
 
-<AnchorPane prefHeight="500.0" prefWidth="700.0" xmlns="http://javafx.com/javafx/26" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.aarudh.export_management.windows.ui.NewPoController">
+<AnchorPane prefHeight="590.0" prefWidth="700.0" xmlns="http://javafx.com/javafx/26" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.aarudh.export_management.windows.ui.NewPoController">
    <children>
       <VBox alignment="TOP_CENTER" layoutX="188.0" layoutY="55.0" prefHeight="200.0" prefWidth="100.0" spacing="20.0" AnchorPane.bottomAnchor="0.0" AnchorPane.leftAnchor="0.0" AnchorPane.rightAnchor="0.0" AnchorPane.topAnchor="0.0">
          <children>
@@ -46,6 +46,10 @@
                   </Label>
                   <ComboBox fx:id="orderTypeComboBox" prefHeight="40.0" prefWidth="300.0" />
                </children>
+            </HBox>
+            <HBox alignment="CENTER_LEFT" spacing="15">
+               <Label prefWidth="120" text="Workflow" style="-fx-font-weight: bold;"/>
+               <ComboBox fx:id="workflowTemplate" prefWidth="300" prefHeight="40"/>
             </HBox>
             <HBox alignment="CENTER_LEFT" prefHeight="100.0" prefWidth="450.0" spacing="15.0">
                <children>

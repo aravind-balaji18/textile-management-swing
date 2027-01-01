@@ -1,6 +1,7 @@
 package com.aarudh.export_management.windows.ui;
 
 import com.aarudh.export_management.dto.CustomerResponse;
+import com.aarudh.export_management.dto.Workflow.Config;
 import com.aarudh.export_management.windows.client.PurchaseOrderApiClient;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
@@ -31,6 +32,8 @@ public class NewPoController {
     @FXML
     private ComboBox<OrderType> orderTypeComboBox;
 
+    @FXML private ComboBox<String> workflowTemplate;
+
     @FXML
     private TextField allocatedAmountField;
 
@@ -41,6 +44,19 @@ public class NewPoController {
     private void initialize() {
         orderTypeComboBox.getItems().setAll(OrderType.values());
         orderTypeComboBox.setValue(OrderType.DOMESTIC);
+        try {
+            var templates = apiClient.configurations();
+            orderTypeComboBox.valueProperty().addListener((property, prior, type) -> {
+                workflowTemplate.getItems().setAll(templates.stream()
+                        .filter(c -> c.type() == type).map(Config::name).toList());
+                workflowTemplate.setValue("Standard");
+            });
+            workflowTemplate.getItems().setAll(templates.stream()
+                    .filter(c -> c.type() == orderTypeComboBox.getValue()).map(Config::name).toList());
+            workflowTemplate.setValue("Standard");
+        } catch (Exception e) {
+            showError("Cannot load workflow templates. " + e.getMessage());
+        }
         allocatedAmountField.setText("0");
         customerComboBox.setConverter(new StringConverter<>() {
             @Override
@@ -77,8 +93,8 @@ public class NewPoController {
     private void createPo() {
         String poNumber = poNumberField.getText().trim();
         var deliveryDate = deliveryDatePicker.getValue();
-        if (poNumber.isEmpty() || deliveryDate == null) {
-            showError("PO number and delivery date are required.");
+        if (poNumber.isEmpty() || deliveryDate == null || workflowTemplate.getValue() == null) {
+            showError("PO number, delivery date and workflow template are required.");
             return;
         }
         CustomerResponse customer = customerComboBox.getValue();
@@ -90,7 +106,7 @@ public class NewPoController {
             apiClient.createPurchaseOrder(customer.id(), poNumber,
                     deliveryDate.toString(),
                     orderTypeComboBox.getValue(),
-                    new BigDecimal(allocatedAmountField.getText().trim()));
+                    new BigDecimal(allocatedAmountField.getText().trim()), workflowTemplate.getValue());
 
             Alert alert = new Alert(Alert.AlertType.INFORMATION);
             alert.setTitle("PO: "+ poNumber +"is created.");
