@@ -493,4 +493,14 @@ public class EditPoController {
             showError("Unable to load customers. " + e.getMessage());
         }
     }
+
+    private void showError(String message) {
+        Alert alert = new Alert(Alert.AlertType.ERROR);
+        alert.setTitle("Purchase Order Operation Failed");
+        alert.setHeaderText(null);
+        alert.setContentText(message == null || message.isBlank()
+                ? "The operation failed due to an unknown error."
+                : message);
+        alert.showAndWait();
+    }
 }
