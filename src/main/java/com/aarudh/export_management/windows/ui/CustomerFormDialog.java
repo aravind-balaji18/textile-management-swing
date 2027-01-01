@@ -14,7 +14,9 @@ import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
+import javafx.scene.layout.Priority;
 import javafx.stage.Window;
 
 import java.util.Optional;
@@ -44,6 +46,13 @@ public final class CustomerFormDialog {
         form.setHgap(12);
         form.setVgap(10);
         form.setPadding(new Insets(12));
+        ColumnConstraints labelColumn = new ColumnConstraints();
+        labelColumn.setMinWidth(160);
+        labelColumn.setPrefWidth(160);
+        ColumnConstraints valueColumn = new ColumnConstraints();
+        valueColumn.setMinWidth(380);
+        valueColumn.setHgrow(Priority.ALWAYS);
+        form.getColumnConstraints().setAll(labelColumn, valueColumn);
         form.addRow(0, new Label("Customer name *"), name);
         form.addRow(1, new Label("Email"), email);
         form.addRow(2, new Label("Phone"), phone);
@@ -52,7 +61,7 @@ public final class CustomerFormDialog {
         form.addRow(5, new Label("GST number"), gstNumber);
         form.add(new Label("Email or phone is required."), 1, 6);
         dialog.getDialogPane().setContent(form);
-        dialog.getDialogPane().setPrefWidth(560);
+        dialog.getDialogPane().setPrefWidth(680);
 
         CustomerResponse[] savedCustomer = new CustomerResponse[1];
         dialog.setResultConverter(button -> button == save ? savedCustomer[0] : null);
