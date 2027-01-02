@@ -129,7 +129,9 @@ public class PoTrackingController {
                 }
                 Board board = row.getWorkflow();
                 long pending = board.tasks().stream().filter(t -> t.rule().required() && !t.satisfied()).count();
-                info.setText("\u24d8  " + (board.closed() ? "Closed" : pending + " pending"
+                long overdueProcesses = board.processes().stream().filter(p -> p.level() == Level.OVERDUE).count();
+                info.setText("\u24d8  " + (board.closed() ? "Closed" : pending + " docs"
+                        + (overdueProcesses == 0 ? "" : " / " + overdueProcesses + " processes overdue")
                         + (board.level() == Level.NORMAL ? "" : " / " + board.level())));
                 setGraphic(info);
             }
@@ -139,9 +141,11 @@ public class PoTrackingController {
             row.styleProperty().bind(Bindings.createStringBinding(() -> {
                 if (row.isEmpty() || row.getItem() == null) return "";
                 Board board = row.getItem().getWorkflow();
-                boolean complete = board.tasks().stream().filter(t -> t.rule().required()).allMatch(Task::satisfied);
+                boolean complete = board.tasks().stream().filter(t -> t.rule().required()).allMatch(Task::satisfied)
+                        && board.processes().stream().noneMatch(p -> p.level() == Level.OVERDUE);
                 boolean flashing = board.notifications().flash() && board.level() == Level.OVERDUE
-                        && board.tasks().stream().anyMatch(t -> t.level() == Level.OVERDUE && t.rule().escalation().flash());
+                        && (board.tasks().stream().anyMatch(t -> t.level() == Level.OVERDUE && t.rule().escalation().flash())
+                        || board.processes().stream().anyMatch(p -> p.level() == Level.OVERDUE));
                 String color = flashing && MorningReminder.pulse.get() ? "#ff9898"
                         : WorkflowChecklist.color(board.level(), complete, board.closed());
                 return "-fx-background-color: " + color + ";";

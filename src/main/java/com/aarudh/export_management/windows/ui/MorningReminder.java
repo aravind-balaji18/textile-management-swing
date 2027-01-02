@@ -163,6 +163,14 @@ public final class MorningReminder {
                 pending.add(task.rule().name() + " (" + task.level() + ": " + task.reason() + ")");
                 audible |= task.rule().escalation().sound();
             }
+            for (var process : board.processes()) {
+                if (process.level() != Level.OVERDUE) continue;
+                String key = po.id() + "/process/" + process.step().name() + "/OVERDUE";
+                currentAlerts.add(key);
+                if (!scheduled && activeAlerts.contains(key)) continue;
+                pending.add(process.step().name() + " (OVERDUE: maximum process time exceeded)");
+                audible = true;
+            }
             if (board.revision() == 0 && slot != null) {
                 if (scheduled) pending.add("Material Status");
                 materials.add(po.id());

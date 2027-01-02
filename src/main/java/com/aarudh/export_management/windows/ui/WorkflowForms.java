@@ -21,6 +21,8 @@ import javafx.util.StringConverter;
 final class WorkflowForms {
     private WorkflowForms() {}
 
+    private enum DeadlineMode { NONE, BY_PREVIOUS_COMPLETION, AFTER_PREVIOUS_COMPLETION, LEGACY }
+
     static void error(String message) {
         var alert = new Alert(Alert.AlertType.ERROR, message);
         alert.setHeaderText("Workflow could not be updated");
@@ -121,13 +123,15 @@ final class WorkflowForms {
         var unlink = new Button("Clear production link");
         unlink.setOnAction(e -> stage.setValue(null));
         row(grid, "", unlink);
-        ListView<String> dependencies = row(grid, "Depends on (multi-select)", new ListView<>());
+        ListView<String> dependencies = row(grid, "Previous process(es)", new ListView<>());
         dependencies.setPrefHeight(100);
         dependencies.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
         steps.stream().map(Step::name).filter(n -> !n.equals(old.name())).forEach(dependencies.getItems()::add);
         old.dependencies().forEach(dependencies.getSelectionModel()::select);
-        var any = check(grid, "Any dependency (off = all)", old.anyDependency());
-        var hours = text(grid, "Expected hours (0 = unspecified)", old.expectedHours());
+        var any = check(grid, "Allow start after any one previous process completes", old.anyDependency());
+        var hours = text(grid, "Maximum duration (hours)", old.expectedHours());
+        row(grid, "", new Label("The alarm clock starts when the process is marked Started. "
+                + "48 hours is 2 days; 0 disables its duration alarm."));
         var mandatory = check(grid, "Required before closure", old.mandatory());
         var auto = check(grid, "Complete on satisfying documents", old.automatic());
         var active = check(grid, "Active", old.active());
@@ -160,74 +164,103 @@ final class WorkflowForms {
         }
         row(documents, "Revisions", new Label("All uploaded versions are retained."));
 
-        var link = form();
+        var processRequirements = form();
+        var processOptions = new ArrayList<>(steps.stream().filter(Step::active).map(Step::name).toList());
+        if (!old.blocksProcess().isBlank() && !processOptions.contains(old.blocksProcess())) {
+            processOptions.add(old.blocksProcess());
+        }
+        var neededFor = choice(processRequirements, "Required for process", processOptions,
+                old.blocksProcess().isBlank() ? null : old.blocksProcess());
+        neededFor.setPromptText("No process-specific requirement");
+        var blocksClosure = check(processRequirements, "Block PO closure", old.blocksClosure());
+        row(processRequirements, "", new Label("A required document must be received (and approved, if required) "
+                + "before this process can start or complete."));
+
         Deadline d = old.deadline();
-        row(link, "", new Label("The trigger is the event that starts this document's deadline clock."));
-        var trigger = choice(link, "Start deadline when", List.of(Trigger.values()), d.trigger());
-        trigger.setConverter(new StringConverter<>() {
-            @Override public String toString(Trigger value) {
+        var deadlines = form();
+        var mode = choice(deadlines, "When should the document be due?",
+                List.of(DeadlineMode.values()), deadlineMode(d));
+        mode.setConverter(new StringConverter<>() {
+            @Override public String toString(DeadlineMode value) {
                 if (value == null) return "";
                 return switch (value) {
-                    case PO_CREATED -> "PO is created";
-                    case DELIVERY_DATE -> "Delivery date";
-                    case PROCESS_STARTED -> "A process starts";
-                    case PROCESS_COMPLETED -> "A process completes";
-                    case DOCUMENT_UPLOADED -> "Another document is uploaded";
-                    case DOCUMENT_APPROVED -> "Another document is approved";
+                    case NONE -> "No deadline";
+                    case BY_PREVIOUS_COMPLETION -> "By previous process completion";
+                    case AFTER_PREVIOUS_COMPLETION -> "After previous process completion";
+                    case LEGACY -> "Keep existing deadline rule (legacy)";
                 };
             }
-            @Override public Trigger fromString(String value) {
-                return Arrays.stream(Trigger.values()).filter(item -> toString(item).equals(value)).findFirst().orElse(null);
+            @Override public DeadlineMode fromString(String value) {
+                return Arrays.stream(DeadlineMode.values()).filter(item -> toString(item).equals(value))
+                        .findFirst().orElse(null);
             }
         });
-        ComboBox<String> source = choice(link, "Source process or document", List.of(), "");
-        var processes = new ArrayList<String>();
-        processes.add("");
-        steps.stream().filter(Step::active).map(Step::name).forEach(processes::add);
-        var byName = new LinkedHashMap<String, String>();
-        rules.stream().filter(r -> !r.key().equals(old.key())).forEach(r -> byName.put(r.name(), r.key()));
-        Runnable sources = () -> {
-            source.getItems().clear();
-            switch (trigger.getValue()) {
-                case PROCESS_STARTED, PROCESS_COMPLETED -> source.getItems().addAll(processes);
-                case DOCUMENT_UPLOADED, DOCUMENT_APPROVED -> source.getItems().addAll(byName.keySet());
-                default -> { }
-            }
-            source.setDisable(source.getItems().isEmpty());
-            source.setValue("");
-        };
-        sources.run();
-        source.setValue(switch (d.trigger()) {
-            case DOCUMENT_UPLOADED, DOCUMENT_APPROVED -> rules.stream().filter(r -> r.key().equals(d.source()))
-                    .map(Rule::name).findFirst().orElse("");
-            default -> d.source();
+        var priorProcess = choice(deadlines, "Previous process", List.of(), "");
+        priorProcess.setConverter(new StringConverter<>() {
+            @Override public String toString(String value) { return value == null || value.isBlank() ? "PO creation" : value; }
+            @Override public String fromString(String value) { return "PO creation".equals(value) ? "" : value; }
         });
-        trigger.setOnAction(event -> sources.run());
-        var gate = choice(link, "Blocks completion of", processes, old.blocksProcess());
-        gate.setPromptText("None");
-        var closure = check(link, "Block PO closure", old.blocksClosure());
-
-        var deadlines = form();
-        var offset = new TextField(Objects.toString(d.offset(), ""));
-        var offsetName = new Label(offsetCaption(d.trigger()));
-        offsetName.setMinWidth(Label.USE_PREF_SIZE);
-        GridPane.setHgrow(offset, Priority.ALWAYS);
-        deadlines.addRow(deadlines.getRowCount(), offsetName, offset);
-        trigger.valueProperty().addListener((property, previous, selected) ->
-                offsetName.setText(offsetCaption(selected)));
-        row(deadlines, "", new Label("Example: 4 hours after PO creation, or 3 days before delivery. "
-                + "Blank turns off the primary due date and its alerts; a configured safety deadline can still alert."));
-        var unit = choice(deadlines, "Units", List.of(Unit.values()), d.unit());
+        var amount = text(deadlines, "Time allowed after completion", d.offset() != null && d.offset() > 0 ? d.offset() : "");
+        var unit = choice(deadlines, "Units", List.of(Unit.HOURS, Unit.DAYS),
+                d.unit() == Unit.DAYS ? Unit.DAYS : Unit.HOURS);
         unit.setConverter(new StringConverter<>() {
             @Override public String toString(Unit value) { return value == null ? "" : label(value); }
             @Override public Unit fromString(String value) {
                 return Arrays.stream(Unit.values()).filter(item -> label(item).equals(value)).findFirst().orElse(null);
             }
         });
-        var cutoff = text(deadlines, "Cutoff for day-based deadlines (HH:mm)", d.cutoff());
-        var safety = text(deadlines, "Safety: days before delivery", d.safetyDays());
-        row(deadlines, "", new Label("Optional backup deadline based on delivery, even if the trigger is still waiting. "
-                + "The earlier deadline applies. Day-based offsets use the cutoff time; minutes/hours do not."));
+        var cutoff = text(deadlines, "Day deadline cutoff (HH:mm)", d.cutoff());
+        var legacy = new Label("This document uses an older deadline rule. Choose another option to replace it.");
+        legacy.setWrapText(true);
+        row(deadlines, "", legacy);
+        row(deadlines, "", new Label("Choose a previous process for this document. It is due at that process's "
+                + "maximum completion time (or earlier if it finishes early), or a set time after it actually completes. "
+                + "For the first process, choose PO creation."));
+
+        Runnable sources = () -> {
+            String previous = Objects.toString(priorProcess.getValue(), "");
+            var available = new ArrayList<String>();
+            available.add("");
+            Step target = steps.stream().filter(step -> step.name().equals(neededFor.getValue())).findFirst().orElse(null);
+            if (target != null) {
+                available.addAll(target.dependencies());
+            } else {
+                steps.stream().filter(Step::active).map(Step::name).forEach(available::add);
+            }
+            if (!previous.isBlank() && !available.contains(previous)) available.add(previous);
+            priorProcess.getItems().setAll(available);
+            priorProcess.setValue(previous);
+        };
+        sources.run();
+        String oldSource = switch (d.trigger()) {
+            case PROCESS_MAX, PROCESS_COMPLETED, PROCESS_STARTED -> d.source();
+            default -> "";
+        };
+        if (!oldSource.isBlank()) {
+            if (!priorProcess.getItems().contains(oldSource)) priorProcess.getItems().add(oldSource);
+            priorProcess.setValue(oldSource);
+        }
+        neededFor.valueProperty().addListener((property, previous, selected) -> {
+            sources.run();
+            Step target = steps.stream().filter(step -> step.name().equals(selected)).findFirst().orElse(null);
+            if (priorProcess.getValue().isBlank() && target != null && target.dependencies().size() == 1) {
+                priorProcess.setValue(target.dependencies().getFirst());
+            }
+        });
+        Runnable controls = () -> {
+            DeadlineMode selected = mode.getValue();
+            boolean after = selected == DeadlineMode.AFTER_PREVIOUS_COMPLETION;
+            boolean legacyRule = selected == DeadlineMode.LEGACY;
+            priorProcess.setDisable(selected == DeadlineMode.NONE || legacyRule);
+            amount.setDisable(!after);
+            unit.setDisable(!after);
+            cutoff.setDisable(!after || unit.getValue() != Unit.DAYS);
+            legacy.setVisible(legacyRule);
+            legacy.setManaged(legacyRule);
+        };
+        mode.valueProperty().addListener((property, previous, selected) -> controls.run());
+        unit.valueProperty().addListener((property, previous, selected) -> controls.run());
+        controls.run();
 
         var alerts = form();
         Escalation e = old.escalation();
@@ -238,8 +271,8 @@ final class WorkflowForms {
         var after = text(alerts, "Minutes overdue (optional)", e.escalateAfterMinutes());
         var sound = check(alerts, "Sound", e.sound());
         var flash = check(alerts, "Flash when overdue", e.flash());
-        var tabs = new TabPane(new Tab("Documents", documents), new Tab("When deadline starts", link),
-                new Tab("Deadlines", deadlines), new Tab("Escalations", alerts));
+        var tabs = new TabPane(new Tab("Document", documents), new Tab("Process requirement", processRequirements),
+                new Tab("Deadline", deadlines), new Tab("Alerts", alerts));
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
         tabs.getSelectionModel().select(page);
         return edit(owner, "Document rule", tabs, () -> {
@@ -249,25 +282,42 @@ final class WorkflowForms {
             }
             var allowed = EnumSet.noneOf(Format.class);
             formats.forEach((format, box) -> { if (box.isSelected()) allowed.add(format); });
-            String selected = Objects.toString(source.getValue(), "");
-            String key = switch (trigger.getValue()) {
-                case DOCUMENT_UPLOADED, DOCUMENT_APPROVED -> byName.getOrDefault(selected, "");
-                default -> selected;
+            Deadline deadline = switch (mode.getValue()) {
+                case NONE -> new Deadline(Trigger.PO_CREATED, "", null, unit.getValue(),
+                        LocalTime.parse(cutoff.getText()), null);
+                case BY_PREVIOUS_COMPLETION -> new Deadline(priorProcess.getValue().isBlank()
+                        ? Trigger.PO_CREATED : Trigger.PROCESS_MAX, priorProcess.getValue(), 0, unit.getValue(),
+                        LocalTime.parse(cutoff.getText()), null);
+                case AFTER_PREVIOUS_COMPLETION -> {
+                    Integer duration = optional(amount);
+                    if (duration == null || duration <= 0) {
+                        throw new IllegalArgumentException("Enter a positive time after the previous process completes.");
+                    }
+                    yield new Deadline(priorProcess.getValue().isBlank()
+                            ? Trigger.PO_CREATED : Trigger.PROCESS_COMPLETED, priorProcess.getValue(), duration,
+                            unit.getValue(), LocalTime.parse(cutoff.getText()), null);
+                }
+                case LEGACY -> d;
             };
             return new Rule(old.key(), title, departmentValue(team), departmentValue(approver), required.isSelected(),
-                    approval.isSelected(), allowed, Objects.toString(gate.getValue(), ""), closure.isSelected(),
-                    new Deadline(trigger.getValue(), key, optional(offset), unit.getValue(),
-                            LocalTime.parse(cutoff.getText()), optional(safety)),
-                    new Escalation(priority.getValue(), number(yellow), number(red), recipient.getText(),
-                            optional(after), sound.isSelected(), flash.isSelected()));
+                    approval.isSelected(), allowed, Objects.toString(neededFor.getValue(), ""), blocksClosure.isSelected(),
+                    deadline, new Escalation(priority.getValue(), number(yellow), number(red), recipient.getText(),
+                    optional(after), sound.isSelected(), flash.isSelected()));
         });
     }
 
-    private static String offsetCaption(Trigger trigger) {
-        return trigger == Trigger.DELIVERY_DATE
-                ? "Offset before delivery (blank = off)" : "Offset after trigger (blank = off)";
+    private static DeadlineMode deadlineMode(Deadline deadline) {
+        if (deadline.safetyDays() != null) return DeadlineMode.LEGACY;
+        if (deadline.offset() == null) return DeadlineMode.NONE;
+        return switch (deadline.trigger()) {
+            case PROCESS_MAX -> DeadlineMode.BY_PREVIOUS_COMPLETION;
+            case PROCESS_COMPLETED -> deadline.offset() == 0
+                    ? DeadlineMode.BY_PREVIOUS_COMPLETION : DeadlineMode.AFTER_PREVIOUS_COMPLETION;
+            case PO_CREATED -> deadline.offset() == 0
+                    ? DeadlineMode.BY_PREVIOUS_COMPLETION : DeadlineMode.AFTER_PREVIOUS_COMPLETION;
+            default -> DeadlineMode.LEGACY;
+        };
     }
-
     static Supplier<Notifications> notifications(GridPane grid, Notifications n) {
         var morning = text(grid, "Morning reminder (HH:mm)", n.morning());
         var extra = text(grid, "Additional time (optional)", n.additional());

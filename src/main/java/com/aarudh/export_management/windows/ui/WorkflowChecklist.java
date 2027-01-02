@@ -31,6 +31,7 @@ final class WorkflowChecklist {
     private final VBox documents = new VBox(10);
     private final VBox processes = new VBox(10);
     private final Label heading = new Label();
+    private final Label projectionNote = new Label();
     private final Label closure = new Label();
     private final ArrayList<Runnable> timers = new ArrayList<>();
     private UUID id;
@@ -50,7 +51,8 @@ final class WorkflowChecklist {
         var done = new Button("Close");
         done.setOnAction(e -> window.close());
         closure.setWrapText(true);
-        var root = new VBox(10, new HBox(14, heading, refresh, done), closure, tabs);
+        projectionNote.setWrapText(true);
+        var root = new VBox(10, new HBox(14, heading, refresh, done), projectionNote, closure, tabs);
         root.setPadding(new Insets(16));
         VBox.setVgrow(tabs, Priority.ALWAYS);
         window.setScene(new Scene(root, 920, 640));
@@ -77,14 +79,41 @@ final class WorkflowChecklist {
         processes.getChildren().clear();
         heading.setText(board.template() + " v" + board.revision() + "  |  " + board.notifications().zone()
                 + (board.closed() ? "  |  Closed - read only" : ""));
+        projectionNote.setManaged(board.projected());
+        projectionNote.setVisible(board.projected());
+        projectionNote.setText(board.projected()
+                ? "Estimated only: each process starts after its prerequisites and finishes within its maximum time. "
+                    + "Required documents are assumed to arrive by their deadlines."
+                : "");
         closure.setText(board.closureBlockers().isEmpty() ? "All closure requirements met"
                 : "Blocks closure: " + String.join(", ", board.closureBlockers()));
         for (Task task : board.tasks()) documents.getChildren().add(document(task));
         for (ProcessView p : board.processes()) {
             Step s = p.step();
+            String starts = board.projected() ? "Estimated start: " : "Started: ";
+            String completions = board.projected() ? "Estimated completion: " : "Completed: ";
+            String maximum = s.expectedHours() > 0 ? "Maximum: " + s.expectedHours() + "h"
+                    : "Maximum time not configured (no process alarm)";
+            var details = new Label(starts + date(p.started()) + "    " + completions + date(p.completed())
+                    + "    " + maximum);
+            var time = new Label();
             var box = new VBox(6, new Label(s.name() + "  |  " + s.department() + "  |  " + s.description()),
-                    new Label("Start: " + date(p.started()) + "    Completed: " + date(p.completed())
-                            + (s.expectedHours() > 0 ? "    Expected: " + s.expectedHours() + "h" : "")));
+                    details, time);
+            Runnable tick = () -> {
+                var now = board.now().plusNanos(System.nanoTime() - loaded);
+                boolean late = !board.projected() && p.completed() == null && p.due() != null
+                        && !now.isBefore(p.due());
+                boolean completedLate = p.completed() != null && p.due() != null && p.completed().isAfter(p.due());
+                String remaining = p.due() == null || p.completed() != null || board.projected() ? ""
+                        : "   |   " + remaining(Duration.between(now, p.due()));
+                String status = late ? "OVERDUE" : completedLate ? "COMPLETED LATE"
+                        : board.projected() ? "ESTIMATED" : "ON TIME";
+                time.setText(status + "   |   Maximum completion: " + date(p.due()) + remaining);
+                box.setStyle("-fx-background-radius: 6; -fx-background-color: "
+                        + color(late ? Level.OVERDUE : Level.NORMAL, p.completed() != null, board.closed()) + ";");
+            };
+            timers.add(tick);
+            tick.run();
             if (!p.blockedBy().isBlank()) box.getChildren().add(new Label("Waiting for " + p.blockedBy()));
             else if (editable() && p.completed() == null) {
                 box.getChildren().add(action(p.started() == null ? Operation.START : Operation.COMPLETE, s.name()));

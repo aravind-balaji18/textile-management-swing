@@ -13,7 +13,6 @@ import javafx.stage.Stage;
 import javafx.stage.Window;
 import javafx.util.StringConverter;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.*;
@@ -55,7 +54,7 @@ final class WorkflowConfiguration {
         var copy = new Button("Copy current draft...");
         var manageDepartments = new Button("Manage departments...");
         var save = new Button("Save revision...");
-        var preview = new Button("Preview sample deadlines...");
+        var preview = new Button("Preview estimated schedule...");
         var cancel = new Button("Cancel");
         type.setOnAction(event -> listTemplates());
         load.setOnAction(event -> {
@@ -100,8 +99,8 @@ final class WorkflowConfiguration {
         rules.addAll(config.rules());
         var grid = form();
         notifications = notifications(grid, config.notifications());
-        tabs.getTabs().setAll(new Tab("Processes"), new Tab("Documents"), new Tab("Deadline triggers"),
-                new Tab("Time to submit"), new Tab("Alerts"), new Tab("Notifications", new ScrollPane(grid)));
+        tabs.getTabs().setAll(new Tab("Processes"), new Tab("Documents"), new Tab("Document deadlines"),
+                new Tab("Alerts"), new Tab("Notifications", new ScrollPane(grid)));
         refresh();
     }
 
@@ -154,12 +153,12 @@ final class WorkflowConfiguration {
     }
 
     private void refresh() {
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 4; i++) {
             int page = i;
             var list = new ListView<String>();
             if (page == 0) {
                 for (Step step : steps) list.getItems().add(step.name() + "  |  " + step.department()
-                        + "  |  " + step.expectedHours() + "h  |  depends on " + step.dependencies()
+                        + "  |  max " + step.expectedHours() + "h  |  depends on " + step.dependencies()
                         + (step.active() ? "" : "  [inactive]"));
             } else {
                 for (Rule r : rules) list.getItems().add(summary(page, r));
@@ -197,18 +196,25 @@ final class WorkflowConfiguration {
     private String summary(int page, Rule r) {
         var d = r.deadline();
         var e = r.escalation();
-        String source = rules.stream().filter(other -> other.key().equals(d.source())).map(Rule::name)
-                .findFirst().orElse(d.source());
         return r.name() + "  |  " + switch (page) {
             case 1 -> (r.required() ? "Required" : "Optional") + "  |  " + r.formats() + "  |  " + r.department()
                     + (r.approval() ? "  |  Approval: " + r.approver() : "");
-            case 2 -> label(d.trigger()) + " " + source + (r.blocksClosure() ? "  |  Blocks closure" : "")
-                    + (r.blocksProcess().isBlank() ? "" : "  |  Blocks " + r.blocksProcess());
-            case 3 -> (d.offset() == null ? "No timer" : d.offset() + " " + label(d.unit())
-                    + (d.trigger() == Trigger.DELIVERY_DATE ? " before " : " after ") + label(d.trigger()) + " " + source)
-                    + (d.safetyDays() == null ? "" : "  |  Safety: delivery - " + d.safetyDays() + " days");
+            case 2 -> deadlineSummary(r) + (r.blocksProcess().isBlank() ? "" : "  |  Needed for " + r.blocksProcess());
             default -> e.priority() + "  |  Yellow: " + e.yellowMinutes() + " min  |  Red: " + e.redMinutes()
                     + " min  |  " + e.recipient();
+        };
+    }
+
+    private String deadlineSummary(Rule rule) {
+        Deadline deadline = rule.deadline();
+        if (deadline.offset() == null && deadline.safetyDays() == null) return "No deadline";
+        String source = deadline.source().isBlank() ? "PO creation" : deadline.source();
+        return switch (deadline.trigger()) {
+            case PROCESS_MAX -> "Due by " + source + " maximum completion";
+            case PROCESS_COMPLETED -> "Due " + deadline.offset() + " " + label(deadline.unit())
+                    + " after " + source + " completes";
+            case PO_CREATED -> "Due " + deadline.offset() + " " + label(deadline.unit()) + " after PO creation";
+            default -> "Legacy deadline";
         };
     }
 
@@ -224,7 +230,12 @@ final class WorkflowConfiguration {
                     Set.of(Format.PDF), "", false, new Deadline(Trigger.PO_CREATED, "", null, Unit.HOURS,
                     LocalTime.of(17, 0), null), new Escalation(Importance.MEDIUM, 1440, 0, "", null, true, true))
                     : rules.get(index);
-            document(window, old, steps, rules, page - 1, departments).ifPresent(value -> {
+            int formPage = switch (page) {
+                case 1 -> 0;
+                case 2 -> 2;
+                default -> 3;
+            };
+            document(window, old, steps, rules, formPage, departments).ifPresent(value -> {
                 if (index < 0) rules.add(value); else rules.set(index, value);
                 refresh();
             });
@@ -254,18 +265,9 @@ final class WorkflowConfiguration {
     }
 
     private void preview() {
-        var grid = form();
-        var help = new Label("Preview calculates document due dates using a sample PO's creation and delivery dates. "
-                + "Delivery is only used by delivery-based deadlines or the optional delivery safety deadline.");
-        help.setWrapText(true);
-        row(grid, "", help);
-        var created = text(grid, "Sample PO created at (factory time)", LocalDateTime.now().withSecond(0).withNano(0));
-        var delivery = row(grid, "Sample PO delivery date", new DatePicker(LocalDate.now().plusDays(30)));
-        var request = edit(window, "Preview sample document deadlines", grid,
-                () -> new Preview(draft(), LocalDateTime.parse(created.getText()), delivery.getValue()));
-        if (request.isEmpty()) return;
         try {
-            new WorkflowChecklist().show(window, null, "Sample PO at creation", api.preview(request.get()));
+            var request = new Preview(draft(), LocalDateTime.now().withSecond(0).withNano(0));
+            new WorkflowChecklist().show(window, null, "Estimated process and document schedule", api.preview(request));
         } catch (Exception ex) {
             error(ex.getMessage());
         }
